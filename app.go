@@ -38,6 +38,7 @@ type app struct {
 	view             viewID
 	downloadsTab     viewID
 	closed           atomic.Bool
+	badgeCount       int
 	toast            string
 	updating         bool
 	aboutOpen        bool
@@ -200,6 +201,18 @@ func (a *app) appendLog(message, level string) {
 		return
 	}
 	a.storeLog(entry)
+}
+
+// syncBadge mirrors the count the downloads entry shows on the taskbar/Dock.
+// Only a change reaches the platform, since frames rebuild often.
+func (a *app) syncBadge() {
+	_, _, _, _, active := a.queueCounts()
+	count := active + len(a.queue.pending)
+	if count == a.badgeCount {
+		return
+	}
+	a.badgeCount = count
+	mygo.App.SetBadgeCount(count)
 }
 
 func (a *app) queueCounts() (total, done, skipped, failed, active int) {

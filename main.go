@@ -15,6 +15,7 @@ import (
 
 func (a *app) viewRoot(c *ui.Context) {
 	col := a.themeColors(c)
+	a.syncBadge()
 	if a.toast != "" {
 		msg := a.toast
 		a.toast = ""
