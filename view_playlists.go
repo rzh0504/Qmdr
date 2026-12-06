@@ -126,8 +126,11 @@ func (a *app) playlistSidebar(c *ui.Context, col colors) {
 				btn.Children(func() {
 					playlistIcon(c, col, playlist, 30)
 					ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-						ui.Text(c, playlist.Name).FontSize(13).FontWeight(400).
+						name := ui.Text(c, playlist.Name).FontSize(13).FontWeight(400).
 							TextColor(col.text).SingleLine()
+						if name.Truncated() {
+							name.Tooltip(playlist.Name)
+						}
 						ui.Textf(c, "%d 首", playlist.Count).FontSize(11).
 							TextColor(col.muted).SingleLine()
 					})
@@ -151,8 +154,11 @@ func (a *app) playlistPreview(c *ui.Context, col colors) {
 		ui.Row(c).Height(44).FillWidth().AlignItems(ui.Center).Children(func() {
 			playlistIcon(c, col, playlist, 44)
 			ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, playlist.Name).FontSize(16).FontWeight(600).
+				name := ui.Text(c, playlist.Name).FontSize(16).FontWeight(600).
 					TextColor(col.text).SingleLine()
+				if name.Truncated() {
+					name.Tooltip(playlist.Name)
+				}
 				if a.playlists.selecting {
 					ui.Textf(c, "已选 %d / %d 首", selectedCount, len(a.playlists.songs)).
 						FontSize(12).TextColor(col.accent)

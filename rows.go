@@ -144,7 +144,10 @@ func (a *app) songRow(c *ui.Context, col colors, song Song, opts songRowOptions)
 		a.cover(c, col, song.AlbumMid, 34)
 		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, song.Title).FontSize(13).FontWeight(400).TextColor(col.text).SingleLine()
+				title := ui.Text(c, song.Title).FontSize(13).FontWeight(400).TextColor(col.text).SingleLine()
+				if title.Truncated() {
+					title.Tooltip(song.Title)
+				}
 				if song.VIP {
 					ui.Text(c, "VIP").FontSize(9).FontWeight(600).TextColor(col.gold).SingleLine()
 				}

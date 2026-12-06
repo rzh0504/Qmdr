@@ -265,7 +265,10 @@ func (a *app) chartSongRow(c *ui.Context, col colors, song Song, index int) {
 		ui.Textf(c, "%02d", index+1).Width(17).FontSize(10).TextColor(col.faint)
 		a.cover(c, col, song.AlbumMid, 26)
 		ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, song.Title).FontSize(12).FontWeight(400).TextColor(col.text).SingleLine().Ellipsis("…")
+			title := ui.Text(c, song.Title).FontSize(12).FontWeight(400).TextColor(col.text).SingleLine().Ellipsis("…")
+			if title.Truncated() {
+				title.Tooltip(song.Title)
+			}
 			ui.Text(c, song.Artist).FontSize(10).TextColor(col.muted).SingleLine().Ellipsis("…")
 		})
 	})
