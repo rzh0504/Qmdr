@@ -20,7 +20,7 @@ import (
 
 // appVersion is what local `go build` executables report; mygo build 链接
 // mygo.json 里的版本，检查更新的回退逻辑与日志使用它。
-var appVersion = "0.4.0"
+var appVersion = "0.5.0"
 
 const (
 	repoURL           = "https://github.com/rzh0504/Qmdr"
