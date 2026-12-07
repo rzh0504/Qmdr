@@ -35,13 +35,33 @@ type app struct {
 	api       *qqmusic.Client
 	brandIcon *ui.Bitmap
 
+	// rev re-runs the view's dynamic regions, the 1.0 stand-in for the
+	// immediate-mode rebuild every frame did: a state change bumps it.
+	rev *ui.Signal[int]
+	// viewSig mirrors a.view for mounts that key off the page.
+	viewSig *ui.Signal[viewID]
+	// themeGen bumps when the appearance or wash changes, so pages mounted
+	// once rebuild their static parts.
+	themeGen      *ui.Signal[int]
+	sidebarWidth  *ui.Animated
+	downloadsAnim *ui.Animated
+	appliedTheme  *ui.Theme
+	themeKey      themeApplyKey
+	// shellDark is the appearance the chrome was last built for: the
+	// window's theme changing under a system appearance re-renders it.
+	shellDark bool
+	// The settings fields live in signals so their inputs survive the
+	// page's own updates with their text and focus.
+	downloadDirSig  *ui.Signal[string]
+	nameTemplateSig *ui.Signal[string]
+
 	view             viewID
 	downloadsTab     viewID
 	closed           atomic.Bool
 	badgeCount       int
 	toast            string
 	updating         bool
-	aboutOpen        bool
+	aboutOpen        *ui.Signal[bool]
 	updateInfo       updatePrompt
 	updateReady      *mygo.Update
 	updateInstalling bool
@@ -96,14 +116,43 @@ func newApp() *app {
 	a := &app{
 		api:          api,
 		brandIcon:    brandIcon,
-		view:         viewPlaylists,
+		rev:             ui.NewSignal(0),
+		viewSig:         ui.NewSignal(viewPlaylists),
+		themeGen:        ui.NewSignal(0),
+		downloadDirSig:  ui.NewSignal(cfg.DownloadDir),
+		nameTemplateSig: ui.NewSignal(cfg.NameTemplate),
+		view:            viewPlaylists,
 		downloadsTab: viewQueue,
 		covers:       coverState{cache: map[string]coverEntry{}, loading: map[string]bool{}, sem: make(chan struct{}, coverFetchLimit)},
 		metaCovers:   metadataCoverState{cache: map[string]metadataCover{}, pending: map[string]*metadataCoverCall{}},
-		queue:        queueState{pending: pending.Load()},
-		playlists:    playlistState{owner: userID, selected: -1, selectedMids: map[string]bool{}},
-		history:      historyState{loading: true},
-		login:        loginState{loggedIn: api.HasCredential(), userID: displayUser, loginType: loginType},
+		queue:        queueState{pending: pending.Load(), scroll: ui.NewScrollState()},
+		search:       searchState{query: ui.NewSignal(""), scroll: ui.NewScrollState()},
+		playlists:    playlistState{owner: userID, selected: -1, selectedMids: map[string]bool{}, musicIDOpen: ui.NewSignal(false), musicIDInput: ui.NewSignal(""), listScroll: ui.NewScrollState(), songsScroll: ui.NewScrollState()},
+		history:      historyState{loading: true, confirmClear: ui.NewSignal(false), confirmDelete: ui.NewSignal(false), scroll: ui.NewScrollState()},
+		login:        loginState{loggedIn: api.HasCredential(), userID: displayUser, loginType: loginType, qrOpen: ui.NewSignal(false), confirmLogout: ui.NewSignal(false)},
+		aboutOpen:    ui.NewSignal(false),
+		updateInfo:   updatePrompt{open: ui.NewSignal(false)},
+		tagStudio: tagStudioState{
+			filter:                 ui.NewSignal(""),
+			fTitle:                 ui.NewSignal(""),
+			fArtist:                ui.NewSignal(""),
+			fAlbum:                 ui.NewSignal(""),
+			fDate:                  ui.NewSignal(""),
+			fGenre:                 ui.NewSignal(""),
+			fLanguage:              ui.NewSignal(""),
+			fComposer:              ui.NewSignal(""),
+			fLyricist:              ui.NewSignal(""),
+			fTrack:                 ui.NewSignal(""),
+			fDisc:                  ui.NewSignal(""),
+			fLyrics:                ui.NewSignal(""),
+			batchModeSig:           ui.NewSignal(false),
+			listScroll:             ui.NewScrollState(),
+			batchScroll:            ui.NewScrollState(),
+			batchConfirm:           ui.NewSignal(false),
+			confirmDiscard:         ui.NewSignal(false),
+			confirmLyricsOverwrite: ui.NewSignal(false),
+			matchOpen:              ui.NewSignal(false),
+		},
 		quality:      cfg.Quality,
 		downloadDir:  cfg.DownloadDir,
 		coverSize:    cfg.CoverSize,
@@ -145,8 +194,8 @@ func (a *app) clearAccountState() {
 	a.playlists.loading = false
 	a.playlists.refreshing = false
 	a.playlists.loadingSongs = false
-	a.playlists.musicIDOpen = false
-	a.playlists.musicIDInput = ""
+	a.playlists.musicIDOpen.Set(false)
+	a.playlists.musicIDInput.Set("")
 	a.playlists.musicIDErr = ""
 	a.playlists.err = ""
 	a.playlists.notice = ""
@@ -173,7 +222,12 @@ func (a *app) update(fn func()) {
 	if a.closed.Load() || a.win == nil {
 		return
 	}
-	a.win.Update(fn)
+	// Every state change re-runs the view's dynamic regions: the 1.0
+	// counterpart of the frame the old engine painted after Update.
+	a.win.Update(func() {
+		fn()
+		a.rev.Set(a.rev.Peek() + 1)
+	})
 }
 
 func (a *app) refresh() {
@@ -276,6 +330,13 @@ func (a *app) setPage(page string) {
 	default:
 		a.view = viewSearch
 	}
+	a.viewSig.Set(a.view)
+}
+
+// bumpTheme remounts the current page so its static parts pick up a new
+// appearance or background wash.
+func (a *app) bumpTheme() {
+	a.themeGen.Set(a.themeGen.Peek() + 1)
 }
 
 // applyAppIcon gives each platform its best icon: Windows reads the

@@ -1,12 +1,11 @@
 package main
 
 import (
-	"time"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func statusIcon(c *ui.Context, col colors, status QueueStatus) ui.Element {
+func statusIcon(col colors, status QueueStatus) ui.Element {
 	icon := iconClock
 	fg := col.muted
 	switch status {
@@ -21,19 +20,19 @@ func statusIcon(c *ui.Context, col colors, status QueueStatus) ui.Element {
 	case StatusWaiting:
 		icon, fg = iconClock, col.muted
 	}
-	return ui.Icon(c, icon).Size(14, 14).TextColor(fg)
+	return ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(fg))
 }
 
-func playlistIcon(c *ui.Context, col colors, playlist Playlist, size float32) ui.Element {
+func playlistIcon(col colors, playlist Playlist, size float32) ui.Element {
 	icon := iconPlaylist
 	tint := col.faint
 	if playlist.DirID == 201 {
 		icon, tint = iconHeartFilled, col.red
 	}
-	box := ui.Box(c).Size(size, size)
+	box := ui.Box().Style(s.Width(size), s.Height(size))
 	box.Children(func() {
-		ui.Row(c).Fill().Center().Children(func() {
-			ui.Icon(c, icon).Size(size*0.46, size*0.46).TextColor(tint)
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Icon(icon).Style(s.Width(size*0.46), s.Height(size*0.46), s.TextColor(tint))
 		})
 	})
 	return box
@@ -48,120 +47,78 @@ type songRowOptions struct {
 	onDownload  func()
 }
 
-const songLongPressDelay = 500 * time.Millisecond
-
-func (a *app) trackSongPress(row ui.Element, song Song, onLongPress func()) {
-	key := song.Mid
-	if key == "" {
-		return
-	}
-	if row.Pressed() {
-		if a.playlists.pressKey == key {
-			return
-		}
-		a.stopSongPress()
-		a.playlists.pressKey = key
-		a.playlists.pressSeq++
-		seq := a.playlists.pressSeq
-		a.playlists.suppressClick = false
-		a.playlists.pressTimer = time.AfterFunc(songLongPressDelay, func() {
-			a.update(func() {
-				if a.playlists.pressKey != key || a.playlists.pressSeq != seq {
-					return
-				}
-				a.playlists.pressTimer = nil
-				a.playlists.suppressClick = true
-				onLongPress()
-			})
-		})
-		return
-	}
-	if a.playlists.pressKey == key {
-		a.stopSongPress()
-	}
+// songRowHover styles a row's hover: the row lightens and lifts a hair.
+func songRowHover(col colors) s.Attr {
+	attrs := append([]s.Attr{s.Background(col.rowSelected)}, chosenAttrs(col)...)
+	return s.Hover(attrs...)
 }
 
-func (a *app) stopSongPress() {
-	if a.playlists.pressTimer != nil {
-		a.playlists.pressTimer.Stop()
-		a.playlists.pressTimer = nil
-	}
-	a.playlists.pressKey = ""
-}
-
-func songSelectionMark(c *ui.Context, col colors, selected bool) ui.Element {
-	if selected {
-		box := ui.Box(c).Size(16, 16).Radius(5).Background(col.accent).Center()
-		box.Children(func() {
-			ui.Icon(c, iconCheck).Size(10, 10).TextColor(col.accentText)
-		})
-		return box
-	}
-	return ui.Box(c).Size(16, 16).Radius(5).Border(1, col.fieldStroke)
-}
-
-func (a *app) songRow(c *ui.Context, col colors, song Song, opts songRowOptions) ui.Element {
-	row := ui.Row(c).Gap(10).Padding(7, 10).Height(52).Radius(8).AlignItems(ui.Center)
+func (a *app) songRow(col colors, song Song, opts songRowOptions) ui.Element {
+	attrs := []s.Attr{s.Gap(10), s.Padding(7, 10), s.Height(52), s.Radius(8), s.Align(s.Center)}
 	switch {
 	case opts.selectMode && opts.selected:
 		fill := col.accent.Alpha(0.06)
 		if col.dark {
 			fill = col.accent.Alpha(0.12)
 		}
-		row.Background(fill).Cursor(ui.CursorPointer)
+		attrs = append(attrs, s.Background(fill), s.Cursor(s.CursorPointer))
 	case opts.selectMode:
-		row.Cursor(ui.CursorPointer)
-		if row.Hovered() {
-			row.Background(col.rowSelected)
-			row = chosen(row, col)
-		}
-	case row.Hovered():
-		row.Background(col.rowSelected)
-		row = chosen(row, col)
+		attrs = append(attrs, s.Cursor(s.CursorPointer), songRowHover(col))
+	default:
+		attrs = append(attrs, songRowHover(col))
 	}
+	row := ui.Row().Style(attrs...)
 	if opts.onLongPress != nil {
-		a.trackSongPress(row, song, opts.onLongPress)
+		row.OnLongPress(func() {
+			a.playlists.suppressClick = true
+			opts.onLongPress()
+		})
 	}
-	if opts.selectMode && opts.onSelect != nil && row.Clicked() {
-		if a.playlists.suppressClick && song.Mid == a.playlists.pressKey {
-			a.playlists.suppressClick = false
-			a.playlists.pressKey = ""
-		} else {
-			a.playlists.suppressClick = false
-			a.playlists.pressKey = ""
+	if opts.selectMode && opts.onSelect != nil {
+		row.OnClick(func() {
+			if a.playlists.suppressClick {
+				a.playlists.suppressClick = false
+				return
+			}
 			opts.onSelect()
-		}
+		})
 	}
 	row.Children(func() {
 		if opts.selectMode {
-			ui.Row(c).Width(24).Center().Children(func() {
-				songSelectionMark(c, col, opts.selected)
+			ui.Row().Style(s.Width(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				songSelectionMark(col, opts.selected)
 			})
 		} else {
-			ui.Textf(c, "%02d", opts.index+1).Width(24).FontSize(11).
-				TextColor(col.faint).SingleLine()
+			ui.Textf("%02d", opts.index+1).Style(s.Width(24), s.FontSize(11), s.TextColor(col.faint), s.SingleLine(true))
 		}
-		a.cover(c, col, song.AlbumMid, 34)
-		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				title := ui.Text(c, song.Title).FontSize(13).FontWeight(400).TextColor(col.text).SingleLine()
-				if title.Truncated() {
-					title.Tooltip(song.Title)
-				}
+		a.cover(col, song.AlbumMid, 34)
+		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(song.Title).Style(s.FontSize(13), s.FontWeight(400), s.TextColor(col.text), s.SingleLine(true)).TooltipTruncated()
 				if song.VIP {
-					ui.Text(c, "VIP").FontSize(9).FontWeight(600).TextColor(col.gold).SingleLine()
+					ui.Text("VIP").Style(s.FontSize(9), s.FontWeight(600), s.TextColor(col.gold), s.SingleLine(true))
 				}
 				if song.Quality != "" {
-					ui.Text(c, song.Quality).FontSize(10).TextColor(col.muted).SingleLine()
+					ui.Text(song.Quality).Style(s.FontSize(10), s.TextColor(col.muted), s.SingleLine(true))
 				}
 			})
-			ui.Textf(c, "%s · %s", song.Artist, song.Album).FontSize(12).
-				TextColor(col.muted).SingleLine()
+			ui.Textf("%s · %s", song.Artist, song.Album).Style(s.FontSize(12), s.TextColor(col.muted), s.SingleLine(true))
 		})
-		ui.Text(c, song.Duration).Width(38).FontSize(11).TextColor(col.faint).SingleLine()
+		ui.Text(song.Duration).Style(s.Width(38), s.FontSize(11), s.TextColor(col.faint), s.SingleLine(true))
 		if !opts.selectMode && opts.onDownload != nil {
-			iconButton(c, col, iconDownload, "下载 "+song.Title, opts.onDownload)
+			iconButton(col, iconDownload, "下载 "+song.Title, opts.onDownload)
 		}
 	})
 	return row
+}
+
+func songSelectionMark(col colors, selected bool) ui.Element {
+	if selected {
+		box := ui.Box().Style(s.Width(16), s.Height(16), s.Radius(5), s.Background(col.accent), s.Align(s.Center), s.Justify(s.Center))
+		box.Children(func() {
+			ui.Icon(iconCheck).Style(s.Width(10), s.Height(10), s.TextColor(col.accentText))
+		})
+		return box
+	}
+	return ui.Box().Style(s.Width(16), s.Height(16), s.Radius(5), s.BorderWidth(1), s.BorderColor(col.fieldStroke))
 }

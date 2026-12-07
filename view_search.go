@@ -6,61 +6,59 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/explorecache"
 	"github.com/rzh0504/qmdr/internal/qqmusic"
 )
 
-func (a *app) searchView(c *ui.Context, col colors) {
-	if a.showExplore {
-		a.ensureExplore()
-	} else {
-		a.ensureHotSearches()
-	}
-	a.searchToolbar(c, col)
-	if a.search.loading {
-		loadingState(c, col, "正在搜索…")
-		return
-	}
-	if a.search.searched {
-		a.searchResults(c, col)
-		return
-	}
-	if !a.showExplore {
-		ui.Column(c).Grow(1).FillWidth().Center().Children(func() {
-			emptyState(c, col, iconSearch, "搜索", "支持歌曲、歌手、专辑搜索")
+// searchPageMount mounts the search page: the toolbar is made once so the
+// field keeps its focus and selection through every background rebuild,
+// and the body below re-renders as the state changes.
+func (a *app) searchPageMount(col colors) {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(12, 20, 20, 18)).Children(func() {
+		a.searchToolbar(col)
+		ui.Dynamic(func() {
+			_ = a.rev.Get()
+			a.searchBody(a.buildColors(ui.Current()))
 		})
-		return
-	}
-	a.exploreView(c, col)
+	})
 }
 
-func (a *app) searchToolbar(c *ui.Context, col colors) {
-	ui.Column(c).Gap(10).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			searchBox(c, col, &a.search.query, "搜索歌曲、歌手或专辑",
+func (a *app) searchToolbar(col colors) {
+	ui.Column().Style(s.Gap(10), s.MinHeight(0), s.Padding(0, 0, 10, 0)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			searchBox(col, a.search.query, "搜索歌曲、歌手或专辑",
 				func() { a.doSearch() },
 				func() { a.clearSearch() },
-			).Grow(1)
-			primaryButton(c, col, iconSearch, "搜索", func() {
+			).Style(s.Grow(1))
+			primaryButton(col, iconSearch, "搜索", func() {
 				a.doSearch()
 			})
 		})
-
-		tags := a.search.hotSearches
-		if len(tags) == 0 {
-			tags = []string{"周杰伦", "华语流行", "深夜电台", "G.E.M. 邓紫棋", "陈奕迅"}
-		}
-		ui.Row(c).Gap(2).AlignItems(ui.Center).Wrap().Children(func() {
-			ui.Text(c, "试试").FontSize(12).TextColor(col.faint).Padding(0, 6, 0, 0)
-			for _, tag := range tags {
-				tag := tag
-				textLink(c, col, tag, func() {
-					a.search.query = tag
-					a.doSearch()
-				})
-			}
+		// The suggestion row follows the loaded terms without touching the
+		// field above it.
+		ui.Dynamic(func() {
+			_ = a.rev.Get()
+			a.hotSearchRow(a.buildColors(ui.Current()))
 		})
+	})
+}
+
+func (a *app) hotSearchRow(col colors) {
+	tags := a.search.hotSearches
+	if len(tags) == 0 {
+		tags = []string{"周杰伦", "华语流行", "深夜电台", "G.E.M. 邓紫棋", "陈奕迅"}
+	}
+	ui.Row().Style(s.Gap(2), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Text("试试").Style(s.FontSize(12), s.TextColor(col.faint), s.Padding(0, 6, 0, 0))
+		for _, tag := range tags {
+			tag := tag
+			textLink(col, tag, func() {
+				a.search.query.Set(tag)
+				a.doSearch()
+			})
+		}
 	})
 }
 
@@ -205,17 +203,48 @@ func (a *app) loadExplore(force, quiet bool) {
 		})
 }
 
-func (a *app) exploreView(c *ui.Context, col colors) {
+// searchBody draws what fills the room under the toolbar.
+func (a *app) searchBody(col colors) {
+	if a.showExplore {
+		a.ensureExplore()
+	} else {
+		a.ensureHotSearches()
+	}
+	if a.search.loading {
+		loadingState(col, "正在搜索…")
+		return
+	}
+	if a.search.searched {
+		a.searchResults(col)
+		return
+	}
+	if !a.showExplore {
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			emptyState(col, iconSearch, "搜索", "支持歌曲、歌手、专辑搜索")
+		})
+		return
+	}
+	a.exploreView(col)
+}
+
+// searchScroll is the scrolling body of the page, following the state
+// across rebuilds.
+func (a *app) searchScroll(col colors, fn func()) {
+	scroll := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(18)).TrackScroll(a.search.scroll)
+	scroll.Children(fn)
+}
+
+func (a *app) exploreView(col colors) {
 	if len(a.search.charts) == 0 {
 		if a.search.exploreLoading {
-			loadingState(c, col, "正在加载热门榜单…")
+			loadingState(col, "正在加载热门榜单…")
 			return
 		}
-		softCard(c, col, func() {
-			ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconAlert).Size(15, 15).TextColor(col.red)
-				ui.Text(c, "热门内容暂时不可用").FontSize(12).TextColor(col.muted).Grow(1).MaxLines(2)
-				secondaryButton(c, col, iconRefresh, "重试", func() {
+		softCard(col, func() {
+			ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconAlert).Style(s.Width(15), s.Height(15), s.TextColor(col.red))
+				ui.Text("热门内容暂时不可用").Style(s.FontSize(12), s.TextColor(col.muted), s.Grow(1), s.MaxLines(2))
+				secondaryButton(col, iconRefresh, "重试", func() {
 					a.loadExplore(true, false)
 				})
 			})
@@ -223,72 +252,73 @@ func (a *app) exploreView(c *ui.Context, col colors) {
 		return
 	}
 
-	sectionHeader(c, col, "热门榜单", nil)
-	ui.Row(c).Gap(14).AlignItems(ui.Start).Children(func() {
-		for _, chart := range a.search.charts {
-			chart := chart
-			a.chartCard(c, col, chart)
-		}
+	a.searchScroll(col, func() {
+		sectionHeader(col, "热门榜单", nil)
+		ui.Row().Style(s.Gap(14), s.Align(s.Start)).Children(func() {
+			for _, chart := range a.search.charts {
+				chart := chart
+				a.chartCard(col, chart)
+			}
+		})
 	})
 }
 
-func (a *app) chartCard(c *ui.Context, col colors, chart chartPreview) {
-	ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-		ui.Text(c, chart.name).FontSize(13).FontWeight(600).TextColor(col.text).SingleLine()
+func (a *app) chartCard(col colors, chart chartPreview) {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
+		ui.Text(chart.name).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(col.text), s.SingleLine(true))
 		if chart.err != "" {
-			ui.Text(c, chart.err).FontSize(11).TextColor(col.muted).MaxLines(2)
-			textLink(c, col, "重试", func() {
+			ui.Text(chart.err).Style(s.FontSize(11), s.TextColor(col.muted), s.MaxLines(2))
+			textLink(col, "重试", func() {
 				a.loadExplore(true, false)
 			})
 			return
 		}
 		if len(chart.songs) == 0 {
-			ui.Text(c, "暂无内容").FontSize(11).TextColor(col.faint)
+			ui.Text("暂无内容").Style(s.FontSize(11), s.TextColor(col.faint))
 			return
 		}
-		sheet(c, col, func() {
+		sheet(col, func() {
 			for i, song := range chart.songs {
 				song := song
-				a.chartSongRow(c, col, song, i)
+				a.chartSongRow(col, song, i)
 			}
 		})
 	})
 }
 
-func (a *app) chartSongRow(c *ui.Context, col colors, song Song, index int) {
-	row := ui.Row(c).Gap(7).Padding(4, 6).Height(42).Radius(7).AlignItems(ui.Center)
-	if row.Hovered() {
-		row.Background(col.rowSelected)
-		row = chosen(row, col)
-	}
+func (a *app) chartSongRow(col colors, song Song, index int) {
+	row := ui.Row().Style(s.Gap(7), s.Padding(4, 6), s.Height(42), s.Radius(7), s.Align(s.Center), songRowHover(col))
 	row.Children(func() {
-		ui.Textf(c, "%02d", index+1).Width(17).FontSize(10).TextColor(col.faint)
-		a.cover(c, col, song.AlbumMid, 26)
-		ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
-			title := ui.Text(c, song.Title).FontSize(12).FontWeight(400).TextColor(col.text).SingleLine().Ellipsis("…")
-			if title.Truncated() {
-				title.Tooltip(song.Title)
-			}
-			ui.Text(c, song.Artist).FontSize(10).TextColor(col.muted).SingleLine().Ellipsis("…")
+		ui.Textf("%02d", index+1).Style(s.Width(17), s.FontSize(10), s.TextColor(col.faint))
+		a.cover(col, song.AlbumMid, 26)
+		ui.Column().Style(s.Gap(1), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Text(song.Title).Style(s.FontSize(12), s.FontWeight(400), s.TextColor(col.text), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
+			ui.Text(song.Artist).Style(s.FontSize(10), s.TextColor(col.muted), s.SingleLine(true), s.Ellipsis("…"))
 		})
 	})
 	a.openSongMenu(row, song, false)
 }
 
-func (a *app) searchResults(c *ui.Context, col colors) {
-	if a.search.hasMore && !a.search.loading && !a.search.loadingMore &&
-		a.search.scroll.MaxY > 0 &&
-		a.search.scroll.Y >= a.search.scroll.MaxY-searchLoadMoreThreshold {
-		a.loadMoreSearch()
-	}
+func (a *app) searchResults(col colors) {
+	// The page fetches the next page as the end comes into view.
+	ui.Effect(func() {
+		y := a.search.scroll.Y()
+		maxY := a.search.scroll.MaxY()
+		if !a.search.hasMore || a.search.loading || a.search.loadingMore ||
+			maxY <= 0 || y < maxY-searchLoadMoreThreshold {
+			return
+		}
+		c := ui.Current()
+		c.After(0, func() { a.loadMoreSearch() })
+	})
 
-	ui.Column(c).Gap(8).Children(func() {
-		sectionHeader(c, col, "搜索结果", func() {
+	a.searchScroll(col, func() {
+		sectionHeader(col, "搜索结果", func() {
 			if !a.search.loading && a.search.err == "" && !a.search.hasMore {
-				ui.Textf(c, "%d 首", len(a.search.results)).FontSize(12).TextColor(col.faint)
+				ui.Textf("%d 首", len(a.search.results)).Style(s.FontSize(12), s.TextColor(col.faint))
 			}
 			if len(a.search.results) > 0 && !a.search.loading {
-				secondaryButton(c, col, iconDownload, "全部下载", func() {
+				secondaryButton(col, iconDownload, "全部下载", func() {
 					a.enqueueSongs(a.search.results)
 				})
 			}
@@ -296,22 +326,22 @@ func (a *app) searchResults(c *ui.Context, col colors) {
 
 		switch {
 		case a.search.err != "":
-			softCard(c, col, func() {
-				ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconAlert).Size(15, 15).TextColor(col.red)
-					ui.Text(c, a.search.err).FontSize(12).TextColor(col.muted).Grow(1).MaxLines(2)
-					secondaryButton(c, col, iconRefresh, "重试", func() {
+			softCard(col, func() {
+				ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconAlert).Style(s.Width(15), s.Height(15), s.TextColor(col.red))
+					ui.Text(a.search.err).Style(s.FontSize(12), s.TextColor(col.muted), s.Grow(1), s.MaxLines(2))
+					secondaryButton(col, iconRefresh, "重试", func() {
 						a.doSearch()
 					})
 				})
 			})
 		case len(a.search.results) == 0:
-			emptyState(c, col, iconSearch, "没有找到相关歌曲", "换一个关键词试试。")
+			emptyState(col, iconSearch, "没有找到相关歌曲", "换一个关键词试试。")
 		default:
-			sheet(c, col, func() {
+			sheet(col, func() {
 				for i, song := range a.search.results {
 					song := song
-					row := a.songRow(c, col, song, songRowOptions{
+					row := a.songRow(col, song, songRowOptions{
 						index: i,
 						onDownload: func() {
 							a.enqueueSongs([]Song{song})
@@ -321,10 +351,9 @@ func (a *app) searchResults(c *ui.Context, col colors) {
 				}
 			})
 			if a.search.loadingMore {
-				ui.Row(c).FillWidth().Height(36).Justify(ui.Center).
-					AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Spinner(c).Size(13, 13)
-					ui.Text(c, "正在加载更多…").FontSize(12).TextColor(col.muted)
+				ui.Row().Style(s.Width(s.Fill), s.Height(36), s.Justify(s.Center), s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Spinner().Style(s.Width(13), s.Height(13))
+					ui.Text("正在加载更多…").Style(s.FontSize(12), s.TextColor(col.muted))
 				})
 			}
 		}
@@ -332,7 +361,7 @@ func (a *app) searchResults(c *ui.Context, col colors) {
 }
 
 func (a *app) doSearch() {
-	query := strings.TrimSpace(a.search.query)
+	query := strings.TrimSpace(a.search.query.Peek())
 	if query == "" {
 		a.setToast("请输入歌曲关键词")
 		return
@@ -346,7 +375,7 @@ func (a *app) doSearch() {
 	a.search.page = 0
 	a.search.hasMore = false
 	a.search.loadingMore = false
-	a.search.scroll.Y = 0
+	a.search.scroll.ScrollTo(0, 0)
 	a.refresh()
 	a.async(&a.search.slot, 20*time.Second,
 		func(ctx context.Context) error {
@@ -374,7 +403,7 @@ func (a *app) doSearch() {
 // a search still in flight.
 func (a *app) clearSearch() {
 	a.search.slot.reset()
-	a.search.query = ""
+	a.search.query.Set("")
 	a.search.searched = false
 	a.search.loading = false
 	a.search.err = ""
@@ -383,7 +412,7 @@ func (a *app) clearSearch() {
 	a.search.page = 0
 	a.search.hasMore = false
 	a.search.loadingMore = false
-	a.search.scroll.Y = 0
+	a.search.scroll.ScrollTo(0, 0)
 	a.refresh()
 }
 
@@ -391,7 +420,7 @@ func (a *app) loadMoreSearch() {
 	if a.search.loading || a.search.loadingMore || !a.search.hasMore {
 		return
 	}
-	query := strings.TrimSpace(a.search.query)
+	query := strings.TrimSpace(a.search.query.Peek())
 	searchID := a.search.searchID
 	if query == "" || searchID == "" {
 		return

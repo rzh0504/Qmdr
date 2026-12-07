@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/version"
 )
@@ -60,7 +61,11 @@ func (a *app) checkUpdates() {
 				a.toast = "已是最新版本 v" + appVersion
 			default:
 				a.updateReady = update
-				a.updateInfo = updatePrompt{open: true, version: update.Version, notes: update.Notes}
+				a.updateInfo.version = update.Version
+				a.updateInfo.notes = update.Notes
+				a.updateInfo.detail = ""
+				a.updateInfo.url = ""
+				a.updateInfo.open.Set(true)
 			}
 			a.refresh()
 		})
@@ -106,12 +111,11 @@ func (a *app) checkUpdatesOnWeb() {
 				if releaseURL == "" {
 					releaseURL = repoURL + "/releases/latest"
 				}
-				a.updateInfo = updatePrompt{
-					open:    true,
-					version: strings.TrimPrefix(release.TagName, "v"),
-					detail:  detail,
-					url:     releaseURL,
-				}
+				a.updateInfo.version = strings.TrimPrefix(release.TagName, "v")
+				a.updateInfo.notes = ""
+				a.updateInfo.detail = detail
+				a.updateInfo.url = releaseURL
+				a.updateInfo.open.Set(true)
 			}
 			a.refresh()
 		})
@@ -158,51 +162,50 @@ func isUpdateAvailable(latest, current string) bool {
 	return version.Compare(latest, current) > 0
 }
 
-func (a *app) updateModal(c *ui.Context, col colors) {
-	a.modal(c, col, &a.updateInfo.open, "发现新版本", 440, func(close func()) {
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, iconUpdate).Size(20, 20).TextColor(col.accent)
-			ui.Column(c).Gap(4).Grow(1).MinWidth(0).Children(func() {
-				ui.Textf(c, "Qmdr v%s 已发布", a.updateInfo.version).FontSize(14).TextColor(col.text)
+func (a *app) updateModal(col colors) {
+	a.modal(col, a.updateInfo.open, "发现新版本", 440, func(close func()) {
+		ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
+			ui.Icon(iconUpdate).Style(s.Width(20), s.Height(20), s.TextColor(col.accent))
+			ui.Column().Style(s.Gap(4), s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Textf("Qmdr v%s 已发布", a.updateInfo.version).Style(s.FontSize(14), s.TextColor(col.text))
 				if detail := a.updateInfo.detail; detail != "" {
-					ui.Text(c, detail).FontSize(12).TextColor(col.muted).LineHeight(1.45)
+					ui.Text(detail).Style(s.FontSize(12), s.TextColor(col.muted), s.LineHeight(1.45))
 				}
 			})
 		})
 		if a.updateInfo.notes != "" {
-			notes := ui.Scroll(c).FillWidth().Height(170)
+			notes := ui.ScrollView().Style(s.Width(s.Fill), s.Height(170))
 			notes.Children(func() {
-				ui.Text(c, a.updateInfo.notes).FontSize(12).TextColor(col.muted).
-					LineHeight(1.5).FillWidth()
+				ui.Text(a.updateInfo.notes).Style(s.FontSize(12), s.TextColor(col.muted), s.LineHeight(1.5), s.Width(s.Fill))
 			})
 		}
 		switch {
 		case a.updateInstalled:
-			track := ui.Box(c).Height(4).FillWidth().Radius(2).Background(col.chip)
+			track := ui.Box().Style(s.Height(4), s.Width(s.Fill), s.Radius(2), s.Background(col.chip))
 			track.Children(func() {
-				ui.Box(c).Height(4).WidthPercent(100).Radius(2).Background(col.green)
+				ui.Box().Style(s.Height(4), s.Width(s.Percent(100)), s.Radius(2), s.Background(col.green))
 			})
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "更新完成，重启应用生效").FontSize(12).TextColor(col.muted).Grow(1)
-				primaryButton(c, col, iconPlay, "重启应用", func() { mygo.App.Relaunch() })
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text("更新完成，重启应用生效").Style(s.FontSize(12), s.TextColor(col.muted), s.Grow(1))
+				primaryButton(col, iconPlay, "重启应用", func() { mygo.App.Relaunch() })
 			})
 		case a.updateInstalling:
-			track := ui.Box(c).Height(4).FillWidth().Radius(2).Background(col.chip)
+			track := ui.Box().Style(s.Height(4), s.Width(s.Fill), s.Radius(2), s.Background(col.chip))
 			track.Children(func() {
 				if a.updateProgress > 0 {
-					ui.Box(c).Height(4).WidthPercent(float32(a.updateProgress * 100)).Radius(2).Background(col.accent)
+					ui.Box().Style(s.Height(4), s.Width(s.Percent(float32(a.updateProgress*100))), s.Radius(2), s.Background(col.accent))
 				}
 			})
-			ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-				ui.Textf(c, "下载中 %.0f%%", a.updateProgress*100).FontSize(12).TextColor(col.muted)
+			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+				ui.Textf("下载中 %.0f%%", a.updateProgress*100).Style(s.FontSize(12), s.TextColor(col.muted))
 			})
 		default:
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				secondaryButton(c, col, nil, "稍后", close)
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				secondaryButton(col, nil, "稍后", close)
 				if a.updateReady != nil {
-					primaryButton(c, col, iconDownload, "立即更新", func() { a.installUpdate() })
+					primaryButton(col, iconDownload, "立即更新", func() { a.installUpdate() })
 				} else {
-					primaryButton(c, col, iconExternal, "打开发布页", func() {
+					primaryButton(col, iconExternal, "打开发布页", func() {
 						close()
 						a.openURL(a.updateInfo.url)
 					})

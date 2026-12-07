@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/qqmusic"
 )
 
@@ -16,10 +17,12 @@ func TestLogoutResetsAccountState(t *testing.T) {
 		api:   &qqmusic.Client{},
 		login: loginState{loggedIn: true, userID: "42", loginType: "QQ", nick: "nick"},
 		playlists: playlistState{
-			owner:    "42",
-			items:    []Playlist{{Name: "playlist"}},
-			selected: 0,
-			songs:    []Song{{Title: "song"}},
+			owner:        "42",
+			items:        []Playlist{{Name: "playlist"}},
+			selected:     0,
+			songs:        []Song{{Title: "song"}},
+			musicIDOpen:  ui.NewSignal(false),
+			musicIDInput: ui.NewSignal(""),
 		},
 	}
 	a.logout()

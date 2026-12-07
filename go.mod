@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/bogem/id3v2/v2 v2.1.4
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v1.0.0-beta.5
 	github.com/go-flac/flacpicture/v2 v2.0.2
 	github.com/go-flac/flacvorbis/v2 v2.0.2
 	github.com/go-flac/go-flac/v2 v2.0.4

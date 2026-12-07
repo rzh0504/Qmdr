@@ -1,25 +1,28 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // modal draws a dialog in the app's own look: a dimmed backdrop and a
 // smooth panel with a title and close button, around body. close dismisses
 // it, for the body's own buttons.
-func (a *app) modal(c *ui.Context, col colors, open *bool, title string, width float32, body func(close func())) {
-	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.4))
-		panel.Width(width).Padding(18)
+func (a *app) modal(col colors, open *ui.Signal[bool], title string, width float32, body func(close func())) {
+	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.4)))
+		panel.Style(s.Width(width), s.Padding(18))
 		smoothPanel(panel, col, 16, col.card, false)
-		panel.Shadow(0, 16, 40, 0, col.floatShadow)
+		panel.Style(s.Shadow(s.BoxShadow{Y: 16, Blur: 40, Color: col.floatShadow}))
 		close := func() {
-			*open = false
+			open.Set(false)
 			a.refresh()
 		}
 		panel.Children(func() {
-			ui.Column(c).FillWidth().Gap(14).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(col.text).Grow(1)
-					iconButton(c, col, iconX, "关闭", close)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+					ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(col.text), s.Grow(1))
+					iconButton(col, iconX, "关闭", close)
 				})
 				body(close)
 			})

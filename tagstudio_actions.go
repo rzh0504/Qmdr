@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/fsutil"
 	"github.com/rzh0504/qmdr/internal/tag"
@@ -33,7 +34,7 @@ func (a *app) requestTagStudioAction(action func()) {
 	}
 	if s.dirty {
 		s.pendingAction = action
-		s.confirmDiscard = true
+		s.confirmDiscard.Set(true)
 		a.refresh()
 		return
 	}
@@ -57,12 +58,13 @@ func (a *app) selectedTagCover() *ui.Bitmap {
 
 func (a *app) discardTagChanges() {
 	s := &a.tagStudio
-	s.confirmDiscard = false
+	s.confirmDiscard.Set(false)
 	s.draft = s.original
 	s.cover = a.selectedTagCover()
 	s.trackText = numberText(s.original.TrackNumber, s.original.TrackTotal)
 	s.discText = numberText(s.original.DiscNumber, s.original.DiscTotal)
 	s.dirty = false
+	s.syncFormSignals()
 	action := s.pendingAction
 	s.pendingAction = nil
 	if action != nil {
@@ -71,23 +73,22 @@ func (a *app) discardTagChanges() {
 	a.refresh()
 }
 
-func (a *app) tagStudioDiscardModal(c *ui.Context, col colors) {
+func (a *app) tagStudioDiscardModal(col colors) {
 	s := &a.tagStudio
-	a.modal(c, col, &s.confirmDiscard, "未保存的更改", 380, func(close func()) {
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, iconAlert).Size(20, 20).TextColor(col.gold)
-			ui.Column(c).Gap(4).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, "当前文件的标签还没有保存。").FontSize(14).TextColor(col.text).LineHeight(1.35)
-				ui.Text(c, "继续操作会丢弃这些修改，此操作无法撤销。").FontSize(12).
-					TextColor(col.muted).LineHeight(1.35)
+	a.modal(col, s.confirmDiscard, "未保存的更改", 380, func(close func()) {
+		ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
+			ui.Icon(iconAlert).Style(style.Width(20), style.Height(20), style.TextColor(col.gold))
+			ui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Text("当前文件的标签还没有保存。").Style(style.FontSize(14), style.TextColor(col.text), style.LineHeight(1.35))
+				ui.Text("继续操作会丢弃这些修改，此操作无法撤销。").Style(style.FontSize(12), style.TextColor(col.muted), style.LineHeight(1.35))
 			})
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			secondaryButton(c, col, nil, "取消", func() {
+		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+			secondaryButton(col, nil, "取消", func() {
 				s.pendingAction = nil
 				close()
 			})
-			dangerButton(c, col, "放弃更改", func() {
+			dangerButton(col, "放弃更改", func() {
 				close()
 				a.discardTagChanges()
 			})
@@ -121,6 +122,7 @@ func (a *app) clearTagDraft() {
 	s.loading = false
 	s.loadedPath = ""
 	s.dirty = false
+	s.syncFormSignals()
 }
 
 func (a *app) loadTagEntry(index int, refresh bool) {
@@ -159,6 +161,7 @@ func (a *app) loadTagEntry(index int, refresh bool) {
 		s.discText = ""
 		s.loadedPath = ""
 		s.dirty = false
+		s.syncFormSignals()
 	}
 	// 否则保留上一个文件的表单直到新标签读取完成，避免面板闪烁。
 	if !tag.Supported(entry.path) {
@@ -236,6 +239,7 @@ func (a *app) showTagEntry(entry *tagEntry) {
 		entry.cover = s.cover
 	}
 	s.dirty = false
+	s.syncFormSignals()
 }
 
 // tagStudioNeighbor returns the next (dir 1) or previous (dir -1) entry in
@@ -287,6 +291,7 @@ func (a *app) revertTagStudio() {
 	s.trackText = numberText(s.draft.TrackNumber, s.draft.TrackTotal)
 	s.discText = numberText(s.draft.DiscNumber, s.draft.DiscTotal)
 	s.dirty = false
+	s.syncFormSignals()
 	a.refresh()
 }
 
@@ -384,6 +389,7 @@ func (a *app) finishTagSave(oldPath, newPath string, info tag.Info, size int64, 
 		s.trackText = numberText(info.TrackNumber, info.TrackTotal)
 		s.discText = numberText(info.DiscNumber, info.DiscTotal)
 		s.dirty = false
+		s.syncFormSignals()
 	}
 	a.afterTagSave(oldPath, newPath, info, size)
 	switch {

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/fsutil"
 )
@@ -64,17 +65,16 @@ func writeCoverCache(albumMid string, data []byte) {
 	_ = fsutil.WriteFileAtomic(path, data, 0o644)
 }
 
-func (a *app) cover(c *ui.Context, col colors, albumMid string, size float32) ui.Element {
+func (a *app) cover(col colors, albumMid string, size float32) ui.Element {
 	bitmap := a.coverBitmap(albumMid)
-	box := ui.Box(c).Size(size, size).Radius(4).
-		Background(col.cardAlt).Border(1, col.border).Clip()
+	box := ui.Box().Style(s.Width(size), s.Height(size), s.Radius(4), s.Background(col.cardAlt), s.BorderWidth(1), s.BorderColor(col.border), s.Overflow(s.Clip))
 	box.Children(func() {
 		if bitmap != nil {
-			ui.Image(c, bitmap).Size(size, size).Fit(ui.Cover)
+			ui.Image(bitmap).Fit(ui.Cover).Style(s.Width(size), s.Height(size))
 			return
 		}
-		ui.Row(c).Fill().Center().Children(func() {
-			ui.Icon(c, iconMusic).FontSize(size * 0.38).TextColor(col.muted)
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Icon(iconMusic).Style(s.FontSize(size*0.38), s.TextColor(col.muted))
 		})
 	})
 	return box

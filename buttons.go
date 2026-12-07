@@ -1,175 +1,164 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-func ghostButton(c *ui.Context, col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
-	btn := ui.ButtonBase(c).Gap(5).Padding(3, 8).Radius(6).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
-	hovered := btn.Hovered()
-	if hovered {
-		btn = btn.Background(col.cardHover)
+// hoverColor follows e's hover state for children whose text brightens
+// with it. e's own background says the same with s.Hover.
+func hoverColor(e ui.Element, normal, hover s.Color) func() s.Color {
+	hov := ui.NewSignal(false)
+	e.OnHover(func(in bool) { hov.Set(in) })
+	return func() s.Color {
+		if hov.Get() {
+			return hover
+		}
+		return normal
 	}
-	if btn.Clicked() && onClick != nil {
-		onClick()
+}
+
+func ghostButton(col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
+	btn := ui.ButtonBase().Style(
+		s.Gap(5), s.Padding(3, 8), s.Radius(6), s.Align(s.Center), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(col.cardHover)),
+	).Label(label)
+	if onClick != nil {
+		btn.OnClick(onClick)
 	}
-	fg := col.muted
-	if hovered {
-		fg = col.text
+	fg := hoverColor(btn, col.muted, col.text)
+	btn.Children(func() {
+		if icon != nil {
+			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(fg))
+		}
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(fg), s.SingleLine(true))
+	})
+	return btn
+}
+
+func ghostDangerButton(col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
+	btn := ui.ButtonBase().Style(
+		s.Gap(5), s.Padding(3, 8), s.Radius(6), s.Align(s.Center), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(col.red.Alpha(0.07))),
+	).Label(label)
+	if onClick != nil {
+		btn.OnClick(onClick)
 	}
 	btn.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(14, 14).TextColor(fg)
+			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(col.red))
 		}
-		ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(col.red), s.SingleLine(true))
 	})
 	return btn
 }
 
-func ghostDangerButton(c *ui.Context, col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
-	btn := ui.ButtonBase(c).Gap(5).Padding(3, 8).Radius(6).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
-	if btn.Hovered() {
-		btn = btn.Background(col.red.Alpha(0.07))
+func iconButton(col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
+	btn := ui.ButtonBase().Style(
+		s.Width(28), s.Height(26), s.Radius(6), s.Justify(s.Center), s.Align(s.Center), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(col.cardHover)),
+		s.Pressed(s.Background(col.cardHover.Alpha(0.12))),
+	).Label(label).Tooltip(label)
+	if onClick != nil {
+		btn.OnClick(onClick)
 	}
-	if btn.Clicked() && onClick != nil {
-		onClick()
+	fg := hoverColor(btn, col.muted, col.text)
+	btn.Children(func() {
+		ui.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(fg))
+	})
+	return btn
+}
+
+func primaryButton(col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
+	btn := ui.ButtonBase().Style(
+		s.Height(30), s.Padding(0, 14), s.Gap(6), s.Radius(8), s.Align(s.Center), s.Cursor(s.CursorPointer),
+		// Native fill: at this size its edge stays crisp at fractional scale,
+		// where a path fill can leave a pixel of raggedness on the accent.
+		s.Background(col.accent),
+		s.Hover(s.Background(col.accentHover)),
+		s.Pressed(s.Background(col.accentPressed)),
+	).Label(label)
+	if onClick != nil {
+		btn.OnClick(onClick)
 	}
 	btn.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(14, 14).TextColor(col.red)
+			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(col.accentText))
 		}
-		ui.Text(c, label).FontSize(12).TextColor(col.red).SingleLine()
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(400), s.TextColor(col.accentText), s.SingleLine(true))
 	})
 	return btn
 }
 
-func iconButton(c *ui.Context, col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
-	btn := ui.ButtonBase(c).Size(28, 26).Radius(6).Justify(ui.Center).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
-	hovered := btn.Hovered()
-	if btn.Pressed() {
-		btn = btn.Background(col.cardHover.Alpha(0.12))
-	} else if hovered {
-		btn = btn.Background(col.cardHover)
-	}
-	if btn.Clicked() && onClick != nil {
-		onClick()
-	}
-	fg := col.muted
-	if hovered {
-		fg = col.text
-	}
-	btn.Children(func() {
-		ui.Icon(c, icon).Size(15, 15).TextColor(fg)
-	})
-	return btn
-}
-
-func primaryButton(c *ui.Context, col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
-	btn := ui.ButtonBase(c).Height(30).Padding(0, 14).Gap(6).Radius(8).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
-	fill := col.accent
-	if btn.Pressed() {
-		fill = col.accentPressed
-	} else if btn.Hovered() {
-		fill = col.accentHover
-	}
-	// Native fill: at this size its edge stays crisp at fractional scale,
-	// where a path fill can leave a pixel of raggedness on the accent.
-	btn.Background(fill)
-	if btn.Clicked() && onClick != nil {
-		onClick()
-	}
+func primaryButtonDisabled(col colors, icon *ui.SVG, label string) ui.Element {
+	btn := ui.ButtonBase().Style(
+		s.Height(30), s.Padding(0, 14), s.Gap(6), s.Radius(8), s.Align(s.Center),
+		s.Background(col.chip),
+	).Label(label).Disabled(true)
 	btn.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(14, 14).TextColor(col.accentText)
+			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(col.faint))
 		}
-		ui.Text(c, label).FontSize(13).FontWeight(400).TextColor(col.accentText).SingleLine()
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(400), s.TextColor(col.faint), s.SingleLine(true))
 	})
 	return btn
 }
 
-func primaryButtonDisabled(c *ui.Context, col colors, icon *ui.SVG, label string) ui.Element {
-	btn := ui.ButtonBase(c).Height(30).Padding(0, 14).Gap(6).Radius(8).
-		AlignItems(ui.Center).Label(label).Disabled(true)
-	btn.Background(col.chip)
-	btn.Children(func() {
-		if icon != nil {
-			ui.Icon(c, icon).Size(14, 14).TextColor(col.faint)
-		}
-		ui.Text(c, label).FontSize(13).FontWeight(400).TextColor(col.faint).SingleLine()
-	})
-	return btn
-}
-
-func dangerButton(c *ui.Context, col colors, label string, onClick func()) ui.Element {
-	btn := ui.ButtonBase(c).Height(30).Padding(0, 14).Gap(6).Radius(8).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
-	fill := col.red
-	if btn.Pressed() {
-		fill = col.red.Alpha(0.82)
-	} else if btn.Hovered() {
-		fill = col.red.Alpha(0.9)
+func dangerButton(col colors, label string, onClick func()) ui.Element {
+	btn := ui.ButtonBase().Style(
+		s.Height(30), s.Padding(0, 14), s.Gap(6), s.Radius(8), s.Align(s.Center), s.Cursor(s.CursorPointer),
+		s.Background(col.red),
+		s.Hover(s.Background(col.red.Alpha(0.9))),
+		s.Pressed(s.Background(col.red.Alpha(0.82))),
+	).Label(label)
+	if onClick != nil {
+		btn.OnClick(onClick)
 	}
-	btn.Background(fill)
-	if btn.Clicked() && onClick != nil {
-		onClick()
-	}
-	fg := ui.RGB(255, 255, 255)
+	fg := s.RGB(255, 255, 255)
 	if col.dark {
-		fg = ui.RGB(29, 29, 31)
+		fg = s.RGB(29, 29, 31)
 	}
 	btn.Children(func() {
-		ui.Text(c, label).FontSize(13).FontWeight(400).TextColor(fg).SingleLine()
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(400), s.TextColor(fg), s.SingleLine(true))
 	})
 	return btn
 }
 
-func secondaryButton(c *ui.Context, col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
-	btn := ui.ButtonBase(c).Height(30).Padding(0, 12).Gap(6).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
-	bg := col.control
-	if btn.Pressed() {
-		bg = col.cardAlt
-	} else if btn.Hovered() {
-		bg = col.controlHover
-	}
-	smoothFace(btn, col, 8, bg)
-	if btn.Clicked() && onClick != nil {
-		onClick()
+func secondaryButton(col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
+	btn := ui.ButtonBase().Style(
+		s.Height(30), s.Padding(0, 12), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer),
+	).Label(label)
+	smoothFace(btn, col, 8, col.control, col.controlHover, col.cardAlt)
+	if onClick != nil {
+		btn.OnClick(onClick)
 	}
 	btn.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(14, 14).TextColor(col.muted)
+			ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(col.muted))
 		}
-		ui.Text(c, label).FontSize(13).FontWeight(400).TextColor(col.text).SingleLine()
+		ui.Text(label).Style(s.FontSize(13), s.FontWeight(400), s.TextColor(col.text), s.SingleLine(true))
 	})
 	return btn
 }
 
-func chipButton(c *ui.Context, col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
-	btn := ui.ButtonBase(c).Gap(4).Padding(2, 6).Radius(5).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
-	hovered := btn.Hovered()
-	if hovered {
-		btn = btn.Background(col.cardHover)
+func chipButton(col colors, icon *ui.SVG, label string, onClick func()) ui.Element {
+	btn := ui.ButtonBase().Style(
+		s.Gap(4), s.Padding(2, 6), s.Radius(5), s.Align(s.Center), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(col.cardHover)),
+	).Label(label)
+	if onClick != nil {
+		btn.OnClick(onClick)
 	}
-	if btn.Clicked() && onClick != nil {
-		onClick()
-	}
-	fg := col.muted
-	if hovered {
-		fg = col.text
-	}
+	fg := hoverColor(btn, col.muted, col.text)
 	btn.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(12, 12).TextColor(fg)
+			ui.Icon(icon).Style(s.Width(12), s.Height(12), s.TextColor(fg))
 		}
-		ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine()
+		ui.Text(label).Style(s.FontSize(12), s.TextColor(fg), s.SingleLine(true))
 	})
 	return btn
 }
 
-func textLink(c *ui.Context, col colors, label string, onClick func()) ui.Element {
-	return chipButton(c, col, nil, label, onClick)
+func textLink(col colors, label string, onClick func()) ui.Element {
+	return chipButton(col, nil, label, onClick)
 }

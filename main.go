@@ -8,120 +8,163 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/qqmusic"
 	"github.com/rzh0504/qmdr/internal/settings"
 )
 
-func (a *app) viewRoot(c *ui.Context) {
-	col := a.themeColors(c)
-	a.syncBadge()
-	if a.toast != "" {
-		msg := a.toast
-		a.toast = ""
-		c.Toast(msg)
+func (a *app) viewRoot() {
+	c := ui.Current()
+
+	// Animated values belong to the component that makes them and stop
+	// with it; the chrome's are made here, in the root view that lasts as
+	// long as the window, and the handlers move them.
+	if a.sidebarWidth == nil {
+		start := float32(sidebarWidth)
+		if a.sidebarCollapsed {
+			start = sidebarRailWidth
+		}
+		a.sidebarWidth = ui.NewAnimated(start, ui.Animation{Duration: 200 * time.Millisecond})
+	}
+	if a.downloadsAnim == nil {
+		start := float32(0)
+		if a.view == viewHistory {
+			start = 1
+		}
+		a.downloadsAnim = ui.NewAnimated(start, ui.Animation{Duration: 160 * time.Millisecond})
+	}
+	if a.tagStudio.sourceAnim == nil {
+		start := float32(0)
+		if a.tagStudio.source == "files" {
+			start = 1
+		}
+		a.tagStudio.sourceAnim = ui.NewAnimated(start, ui.Animation{Duration: 160 * time.Millisecond})
 	}
 
-	base, glow := a.backdrop(col.dark)
-	ui.Column(c).Fill().LinearGradient(base).Children(func() {
-		row := ui.Row(c).Fill().AlignItems(ui.Stretch).LinearGradient(glow)
+	// The window's wash stays put and only follows the theme; everything
+	// that changes with state is made inside the dynamic regions below.
+	bg := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Dynamic(func() s.Attr {
+		_ = a.themeGen.Get()
+		base, _ := a.backdrop(c.Theme().Dark)
+		return ui.GradientFill(base)
+	}))
+	bg.Children(func() {
+		row := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Dynamic(func() s.Attr {
+			_ = a.themeGen.Get()
+			_, glow := a.backdrop(c.Theme().Dark)
+			return ui.GradientFill(glow)
+		}))
 		row.Children(func() {
-			a.sidebar(c, col)
-			main := ui.Column(c).Grow(1).MinWidth(0).Padding(cardGap, cardGap, cardGap, cardGap)
+			// The sidebar rebuilds with every change; it has no text
+			// fields, so rebuilding costs nothing while typing elsewhere.
+			ui.Dynamic(func() {
+				_ = a.rev.Get()
+				a.sidebar(a.themeColors(c))
+			})
+			main := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(cardGap, cardGap, cardGap, cardGap))
 			main.Children(func() {
-				content := ui.Column(c).Fill()
+				content := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
 				// The card's corner follows the window's own rounding so the
 				// panel does not poke out rounder than the frame around it.
-				smoothPanel(content, col, 8, col.card, true)
+				smoothPanelLive(content, c, func() colors { return a.buildColors(c) }, 8, true)
 				content.Children(func() {
-					a.cardHeader(c, col)
-					if a.view == viewSearch && !a.search.searched && !a.showExplore {
-						ui.Column(c).Grow(1).MinHeight(0).
-							Padding(12, 20, 20, 18).Children(func() {
-							a.searchView(c, col)
-						})
-						return
-					}
-					if a.view == viewPlaylists {
-						ui.Column(c).Grow(1).MinHeight(0).
-							Padding(12, 20, 20, 18).Children(func() {
-							a.playlistsView(c, col)
-						})
-						return
-					}
-					if a.view == viewTagStudio {
-						ui.Column(c).Grow(1).MinHeight(0).
-							Padding(12, 20, 20, 18).Children(func() {
-							a.tagStudioView(c, col)
-						})
-						return
-					}
-					if a.view == viewQueue || a.view == viewHistory {
-						ui.Column(c).Grow(1).MinHeight(0).
-							Padding(12, 20, 20, 18).Children(func() {
-							a.downloadsView(c, col)
-						})
-						return
-					}
-					if a.fullPageLoading() {
-						ui.Column(c).Grow(1).MinHeight(0).
-							Padding(12, 20, 20, 18).Children(func() {
-							a.viewBody(c, col)
-						})
-						return
-					}
-					scroll := ui.Scroll(c).Grow(1).MinHeight(0).
-						Padding(12, 20, 20, 18).Gap(18)
-					if a.view == viewSearch {
-						scroll = scroll.TrackScroll(&a.search.scroll)
-					}
-					scroll.Children(func() {
-						a.viewBody(c, col)
+					ui.Dynamic(func() {
+						_ = a.rev.Get()
+						a.cardHeader(a.buildColors(c))
 					})
+					a.pageSlotMount(c)
 				})
 			})
 		})
 	})
 
-	a.qrModal(c, col)
-	a.musicIDModal(c, col)
-	a.clearHistoryModal(c, col)
-	a.deleteHistoryModal(c, col)
-	a.logoutModal(c, col)
-	a.tagStudioDiscardModal(c, col)
-	a.tagStudioLyricsModal(c, col)
-	a.tagMatchModal(c, col)
-	a.tagBatchConfirmModal(c, col)
-	a.aboutModal(c, col)
-	a.updateModal(c, col)
-	a.menuView(c, col)
-}
-
-func (a *app) viewBody(c *ui.Context, col colors) {
-	switch a.view {
-	case viewSearch:
-		a.searchView(c, col)
-	case viewPlaylists:
-		a.playlistsView(c, col)
-	case viewTagStudio:
-		a.tagStudioView(c, col)
-	case viewSettings:
-		a.settingsView(c, col)
-	}
-}
-
-// fullPageLoading reports whether the view shows nothing but a loading state,
-// which is centered rather than scrolled from the top.
-func (a *app) fullPageLoading() bool {
-	switch a.view {
-	case viewSearch:
-		if !a.search.searched {
-			return a.showExplore && len(a.search.charts) == 0 &&
-				(!a.search.exploreLoaded || a.search.exploreLoading)
+	// The window theme changing under a system appearance re-renders the
+	// chrome: everything the refresh rebuilds then reads the new look.
+	a.shellDark = ui.Untrack(func() bool { return c.Theme().Dark })
+	ui.Effect(func() {
+		dark := c.Theme().Dark
+		if dark != a.shellDark {
+			a.shellDark = dark
+			c.Post(func() { a.refresh() })
 		}
-		return a.search.loading
-	}
-	return false
+	})
+
+	// Each toast shows once.
+	ui.Dynamic(func() {
+		_ = a.rev.Get()
+		if a.toast != "" {
+			msg := a.toast
+			a.toast = ""
+			c.Toast(msg)
+		}
+	})
+
+	// Dialogs and the context menu sit above everything and are rebuilt
+	// as the state behind them changes.
+	ui.Dynamic(func() {
+		_ = a.rev.Get()
+		a.syncBadge()
+		col := a.themeColors(c)
+		a.qrModal(col)
+		a.musicIDModal(col)
+		a.clearHistoryModal(col)
+		a.deleteHistoryModal(col)
+		a.logoutModal(col)
+		a.tagStudioDiscardModal(col)
+		a.tagStudioLyricsModal(col)
+		a.tagMatchModal(col)
+		a.tagBatchConfirmModal(col)
+		a.aboutModal(col)
+		a.updateModal(col)
+		a.menuView(col)
+	})
+}
+
+// pageMountKey remounts a page when its identity or look changes; the
+// page stays mounted across ordinary state changes, which its own
+// dynamic regions handle.
+type pageMountKey struct {
+	view viewID
+	gen  int
+	dark bool
+}
+
+// pageSlotMount mounts the current page once per identity change, so its
+// static parts (text fields above all) survive background rebuilds.
+func (a *app) pageSlotMount(c *ui.Context) {
+	ui.DynamicOn(func() pageMountKey {
+		return pageMountKey{view: a.viewSig.Get(), gen: a.themeGen.Get(), dark: c.Theme().Dark}
+	}, func(key pageMountKey) {
+		col := a.buildColors(c)
+		switch key.view {
+		case viewSearch:
+			a.searchPageMount(col)
+		case viewPlaylists:
+			padColumn(func() {
+				ui.Dynamic(func() {
+					_ = a.rev.Get()
+					a.playlistsView(a.buildColors(c))
+				})
+			})
+		case viewTagStudio:
+			a.tagStudioPageMount(c, col)
+		case viewQueue, viewHistory:
+			padColumn(func() {
+				ui.Dynamic(func() {
+					_ = a.rev.Get()
+					a.downloadsView(a.buildColors(c))
+				})
+			})
+		case viewSettings:
+			a.settingsPageMount(c, col)
+		}
+	})
+}
+
+// padColumn is the room every page but search puts its content in.
+func padColumn(fn func()) {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(12, 20, 20, 18)).Children(fn)
 }
 
 func (a *app) openQR(kind string) {
@@ -130,7 +173,7 @@ func (a *app) openQR(kind string) {
 		a.login.qrCancel = nil
 	}
 	a.login.qrType = kind
-	a.login.qrOpen = true
+	a.login.qrOpen.Set(true)
 	a.login.qrFailed = false
 	a.login.qrStatus = "正在获取二维码…"
 	a.login.qrBitmap = nil
@@ -141,7 +184,7 @@ func (a *app) openQR(kind string) {
 	a.refresh()
 
 	go func() {
-		current := func() bool { return a.login.qrOpen && a.login.qrSeq == session }
+		current := func() bool { return a.login.qrOpen.Get() && a.login.qrSeq == session }
 		defer func() {
 			if recovered := recover(); recovered != nil {
 				log.Printf("qr login panic: %v", recovered)
@@ -328,14 +371,14 @@ func (a *app) finishLogin() {
 	a.playlists.loading = false
 	a.playlists.refreshing = false
 	a.playlists.loadingSongs = false
-	a.playlists.musicIDOpen = false
-	a.playlists.musicIDInput = ""
+	a.playlists.musicIDOpen.Set(false)
+	a.playlists.musicIDInput.Set("")
 	a.playlists.musicIDErr = ""
 	if a.login.qrCancel != nil {
 		a.login.qrCancel()
 		a.login.qrCancel = nil
 	}
-	a.login.qrOpen = false
+	a.login.qrOpen.Set(false)
 	a.login.qrFailed = false
 	a.login.qrBitmap = nil
 	a.login.qrStatus = ""
@@ -360,39 +403,36 @@ func (a *app) closeQR() {
 		a.login.qrCancel()
 		a.login.qrCancel = nil
 	}
-	a.login.qrOpen = false
+	a.login.qrOpen.Set(false)
 	a.login.qrFailed = false
 	a.login.qrBitmap = nil
 	a.login.qrStatus = ""
 	a.refresh()
 }
 
-func (a *app) qrModal(c *ui.Context, col colors) {
-	ui.DialogBase(c, &a.login.qrOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.4))
-		panel.Width(336).Padding(18)
+func (a *app) qrModal(col colors) {
+	ui.DialogBase(a.login.qrOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.4)))
+		panel.Style(s.Width(336), s.Padding(18))
 		smoothPanel(panel, col, 16, col.card, false)
-		panel.Shadow(0, 16, 40, 0, col.floatShadow)
+		panel.Style(s.Shadow(s.BoxShadow{Y: 16, Blur: 40, Color: col.floatShadow}))
 		panel.Children(func() {
-			ui.Column(c).FillWidth().Gap(14).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Textf(c, "%s登录", a.login.qrType).FontSize(15).FontWeight(600).
-						TextColor(col.text).Grow(1)
-					iconButton(c, col, iconX, "关闭", a.closeQR)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+					ui.Textf("%s登录", a.login.qrType).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(col.text), s.Grow(1))
+					iconButton(col, iconX, "关闭", a.closeQR)
 				})
 
-				ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-					qr := ui.Box(c).Size(208, 208).Radius(10).Padding(10).
-						Background(ui.RGB(255, 255, 255)).Center().
-						Border(1, col.border)
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+					qr := ui.Box().Style(s.Width(208), s.Height(208), s.Radius(10), s.Padding(10), s.Background(s.RGB(255, 255, 255)), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(col.border))
 					qr.Children(func() {
 						switch {
 						case a.login.qrBitmap != nil:
-							ui.Image(c, a.login.qrBitmap).Size(188, 188)
+							ui.Image(a.login.qrBitmap).Style(s.Width(188), s.Height(188))
 						case a.login.qrFailed:
-							ui.Icon(c, iconAlert).Size(22, 22).TextColor(col.red)
+							ui.Icon(iconAlert).Style(s.Width(22), s.Height(22), s.TextColor(col.red))
 						default:
-							ui.Spinner(c).Size(22, 22)
+							ui.Spinner().Style(s.Width(22), s.Height(22))
 						}
 					})
 				})
@@ -401,11 +441,11 @@ func (a *app) qrModal(c *ui.Context, col colors) {
 				if a.login.qrFailed {
 					statusColor = col.red
 				}
-				ui.Text(c, a.login.qrStatus).FontSize(12).TextColor(statusColor)
-				ui.Row(c).Gap(6).Justify(ui.End).Children(func() {
-					secondaryButton(c, col, nil, "关闭", a.closeQR)
+				ui.Text(a.login.qrStatus).Style(s.FontSize(12), s.TextColor(statusColor))
+				ui.Row().Style(s.Gap(6), s.Justify(s.End)).Children(func() {
+					secondaryButton(col, nil, "关闭", a.closeQR)
 					if a.login.qrBitmap != nil || a.login.qrFailed {
-						primaryButton(c, col, iconRefresh, "重新获取", func() {
+						primaryButton(col, iconRefresh, "重新获取", func() {
 							a.openQR(a.login.qrType)
 						})
 					}
@@ -461,8 +501,6 @@ func main() {
 		applyAppIcon(a.win)
 		a.win.OnClosed(func() {
 			a.closed.Store(true)
-			a.stopSongPress()
-			a.stopHistoryPress()
 			if a.queue.cancel != nil {
 				a.queue.cancel()
 			}
