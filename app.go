@@ -123,9 +123,9 @@ func newApp() *app {
 		nameTemplateSig: ui.NewSignal(cfg.NameTemplate),
 		view:            viewPlaylists,
 		downloadsTab: viewQueue,
-		covers:       coverState{cache: map[string]coverEntry{}, loading: map[string]bool{}, sem: make(chan struct{}, coverFetchLimit)},
+		covers:       coverState{cache: map[string]coverEntry{}, loading: map[string]bool{}, sem: make(chan struct{}, coverFetchLimit), sigs: map[string]*ui.Signal[int]{}},
 		metaCovers:   metadataCoverState{cache: map[string]metadataCover{}, pending: map[string]*metadataCoverCall{}},
-		queue:        queueState{pending: pending.Load(), scroll: ui.NewScrollState()},
+		queue:        queueState{pending: pending.Load(), scroll: ui.NewScrollState(), rowSigs: map[int]*ui.Signal[queueRowState]{}},
 		search:       searchState{query: ui.NewSignal(""), scroll: ui.NewScrollState()},
 		playlists:    playlistState{owner: userID, selected: -1, selectedMids: map[string]bool{}, musicIDOpen: ui.NewSignal(false), musicIDInput: ui.NewSignal(""), listScroll: ui.NewScrollState(), songsScroll: ui.NewScrollState()},
 		history:      historyState{loading: true, confirmClear: ui.NewSignal(false), confirmDelete: ui.NewSignal(false), scroll: ui.NewScrollState()},
@@ -232,6 +232,16 @@ func (a *app) update(fn func()) {
 
 func (a *app) refresh() {
 	a.update(func() {})
+}
+
+// updateNoRev runs fn on the main thread without re-rendering the views:
+// for updates the elements follow through their own signals, as a
+// download's progress.
+func (a *app) updateNoRev(fn func()) {
+	if a.closed.Load() || a.win == nil {
+		return
+	}
+	a.win.Update(fn)
 }
 
 func (a *app) syncWindowBackground() {

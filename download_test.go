@@ -64,24 +64,24 @@ func TestQueueFilters(t *testing.T) {
 		{ID: 6, Status: StatusCancelled},
 	}}}
 
-	if all := a.filteredQueue(); len(all) != 6 {
-		t.Fatalf("filteredQueue(all) returned %d items, want 6", len(all))
+	if all := a.filteredQueueIDs(); len(all) != 6 {
+		t.Fatalf("filteredQueueIDs(all) returned %d items, want 6", len(all))
 	}
 
 	a.queue.filter = 1
-	if active := a.filteredQueue(); len(active) != 2 {
-		t.Fatalf("filteredQueue(active) returned %d items, want 2", len(active))
+	if active := a.filteredQueueIDs(); len(active) != 2 {
+		t.Fatalf("filteredQueueIDs(active) returned %d items, want 2", len(active))
 	}
 
 	a.queue.filter = 2
-	completed := a.filteredQueue()
-	if len(completed) != 2 || completed[0].ID != 4 || completed[1].ID != 3 {
-		t.Fatalf("filteredQueue(completed) = %+v, want skipped then done, newest first", completed)
+	completed := a.filteredQueueIDs()
+	if len(completed) != 2 || completed[0] != 4 || completed[1] != 3 {
+		t.Fatalf("filteredQueueIDs(completed) = %+v, want skipped then done, newest first", completed)
 	}
 
 	a.queue.filter = 3
-	if failed := a.filteredQueue(); len(failed) != 2 {
-		t.Fatalf("filteredQueue(failed) returned %d items, want 2", len(failed))
+	if failed := a.filteredQueueIDs(); len(failed) != 2 {
+		t.Fatalf("filteredQueueIDs(failed) returned %d items, want 2", len(failed))
 	}
 }
 

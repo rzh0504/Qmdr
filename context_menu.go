@@ -32,13 +32,14 @@ func (a *app) songMenuItems(song Song, selecting bool) []menuAction {
 	}
 }
 
-// openSongMenu opens the menu at the pointer when row is right-clicked.
-func (a *app) openSongMenu(row ui.Element, song Song, selecting bool) {
+// openSongMenu opens the menu at the pointer when row is right-clicked;
+// selecting is read at the click, for rows that outlive a mode change.
+func (a *app) openSongMenu(row ui.Element, song Song, selecting func() bool) {
 	row.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind != ui.PointerPress || ev.Button != 1 {
 			return
 		}
-		a.contextMenu = contextMenuState{open: true, x: ev.Window.X, y: ev.Window.Y, items: a.songMenuItems(song, selecting)}
+		a.contextMenu = contextMenuState{open: true, x: ev.Window.X, y: ev.Window.Y, items: a.songMenuItems(song, selecting())}
 		a.refresh()
 	})
 }

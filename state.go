@@ -96,6 +96,19 @@ type queueState struct {
 
 	taskMu      sync.Mutex
 	taskCancels map[int]context.CancelFunc
+
+	// rowSigs carries each row's live state, so a progress tick repaints
+	// one row instead of rebuilding the page.
+	rowSigs map[int]*ui.Signal[queueRowState]
+}
+
+// queueRowState is what a queue row shows that changes while it lives.
+type queueRowState struct {
+	status   QueueStatus
+	progress float64
+	err      string
+	size     int64
+	quality  string
 }
 
 // contextMenuState is the app's own context menu, drawn with the smooth
@@ -145,10 +158,13 @@ type historyState struct {
 }
 
 // coverState caches fetched cover bitmaps and throttles their fetches.
+// sigs tells the elements showing a cover when its fetch lands, so a
+// loaded cover repaints itself instead of rebuilding the page.
 type coverState struct {
 	cache   map[string]coverEntry
 	loading map[string]bool
 	sem     chan struct{}
+	sigs    map[string]*ui.Signal[int]
 }
 
 // metadataCoverState shares cover bytes between songs of the same album and

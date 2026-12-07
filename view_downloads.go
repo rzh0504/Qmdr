@@ -1,32 +1,58 @@
 package main
 
 import (
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// downloadsView is the merged download page: a tab bar that stays in place,
-// with each tab keeping its own scroll position.
-func (a *app) downloadsView(col colors) {
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(12)).Children(func() {
-		a.downloadsTabs(col)
-		if a.view == viewHistory && a.history.loading && a.history.store == nil {
+// downloadsPageMount mounts the merged page once per tab and look: the
+// queue's rows stay mounted, everything else re-renders on its own.
+func (a *app) downloadsPageMount(c *ui.Context, col colors) {
+	padColumn(func() {
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(12)).Children(func() {
+			ui.Dynamic(func() {
+				_ = a.rev.Get()
+				a.downloadsTabs(a.buildColors(c))
+			})
+			if a.view == viewQueue {
+				a.queuePageBody(c, col)
+			} else {
+				a.historyPageBody(c, col)
+			}
+		})
+	})
+}
+
+func (a *app) queuePageBody(c *ui.Context, col colors) {
+	scroll := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(18)).TrackScroll(a.queue.scroll)
+	scroll.Children(func() {
+		ui.Dynamic(func() {
+			_ = a.rev.Get()
+			col := a.buildColors(c)
+			if len(a.queue.items) == 0 && len(a.queue.pending) == 0 {
+				emptyState(col, iconQueue, "队列为空", "在歌单中右键歌曲加入待下载队列，或直接下载歌曲。")
+				return
+			}
+			if len(a.queue.pending) > 0 {
+				a.pendingSection(col)
+			}
+			a.queueSection(col)
+		})
+		a.queueRows(col)
+	})
+}
+
+func (a *app) historyPageBody(c *ui.Context, col colors) {
+	ui.Dynamic(func() {
+		_ = a.rev.Get()
+		col := a.buildColors(c)
+		if a.history.loading && a.history.store == nil {
 			loadingState(col, "正在加载下载历史…")
 			return
 		}
-		scroll := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(18))
-		if a.view == viewQueue {
-			scroll = scroll.TrackScroll(a.queue.scroll)
-		} else {
-			scroll = scroll.TrackScroll(a.history.scroll)
-		}
+		scroll := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(18)).TrackScroll(a.history.scroll)
 		scroll.Children(func() {
-			if a.view == viewQueue {
-				a.queueView(col)
-			} else {
-				a.historyView(col)
-			}
+			a.historyView(col)
 		})
 	})
 }

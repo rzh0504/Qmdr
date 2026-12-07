@@ -80,6 +80,7 @@ func (a *app) processDownload(ctx context.Context, runID int, task downloadTask,
 		item.Progress = 0
 		item.Error = ""
 		a.persistQueueItem(*item)
+		a.syncQueueRow(task.ID)
 		a.appendLog("开始下载："+task.Title, "info")
 	})
 
@@ -114,7 +115,7 @@ func (a *app) processDownload(ctx context.Context, runID int, task downloadTask,
 		if size > 0 {
 			progress = min(1, float64(received)/float64(size))
 		}
-		a.update(func() {
+		a.updateNoRev(func() {
 			if runID != a.queue.runID {
 				return
 			}
@@ -123,6 +124,7 @@ func (a *app) processDownload(ctx context.Context, runID int, task downloadTask,
 				return
 			}
 			item.Progress = progress
+			a.syncQueueRow(task.ID)
 		})
 	})
 	if err != nil {
@@ -172,6 +174,7 @@ func (a *app) processDownload(ctx context.Context, runID int, task downloadTask,
 		item.FilePath = dest
 		item.FileSize = size
 		a.persistQueueItem(*item)
+		a.syncQueueRow(task.ID)
 		a.recordHistory(record)
 		a.appendLog("下载成功："+task.Title+"（"+resolved.Quality+"）", "success")
 		if metaErr != nil {
@@ -189,6 +192,7 @@ func (a *app) markCancelled(runID int, task downloadTask) {
 			item.Status = StatusCancelled
 			item.FileSize = 0
 			a.persistQueueItem(*item)
+			a.syncQueueRow(task.ID)
 		}
 		a.appendLog("已取消："+task.Title, "warning")
 	})
@@ -205,6 +209,7 @@ func (a *app) markFailed(runID int, task downloadTask, err error) {
 			item.Error = message
 			item.FileSize = 0
 			a.persistQueueItem(*item)
+			a.syncQueueRow(task.ID)
 		}
 		a.appendLog("下载失败："+task.Title+"（"+message+"）", "error")
 	})
@@ -235,6 +240,7 @@ func (a *app) markSkipped(runID int, task downloadTask, dest, quality string) {
 			item.FilePath = dest
 			item.FileSize = size
 			a.persistQueueItem(*item)
+			a.syncQueueRow(task.ID)
 		}
 		a.recordHistory(record)
 		a.appendLog("文件已存在，跳过："+task.Title, "muted")

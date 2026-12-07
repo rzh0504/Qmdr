@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,14 +12,32 @@ import (
 	"github.com/rzh0504/qmdr/internal/qqmusic"
 )
 
-func (a *app) playlistsView(col colors) {
-	if !a.login.loggedIn {
-		a.playlistsSignedOut(col)
-		return
-	}
-	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Gap(16)).Children(func() {
-		a.playlistSidebar(col)
-		a.playlistPreview(col)
+// playlistsPageMount mounts the page once per sign-in and look: the song
+// list's rows stay mounted, and the parts that follow the state around
+// them re-render on their own.
+func (a *app) playlistsPageMount(c *ui.Context, col colors) {
+	ui.DynamicOn(func() bool {
+		_ = a.rev.Get()
+		return a.login.loggedIn
+	}, func(loggedIn bool) {
+		col := a.buildColors(c)
+		if !loggedIn {
+			a.playlistsSignedOut(col)
+			return
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Gap(16)).Children(func() {
+			ui.Dynamic(func() {
+				_ = a.rev.Get()
+				a.playlistSidebar(a.buildColors(c))
+			})
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0), s.Gap(12)).Children(func() {
+				ui.Dynamic(func() {
+					_ = a.rev.Get()
+					a.playlistPreviewHeader(a.buildColors(c))
+				})
+				a.playlistSongsMount(c, col)
+			})
+		})
 	})
 }
 
@@ -133,55 +152,84 @@ func (a *app) playlistSidebar(col colors) {
 	})
 }
 
-func (a *app) playlistPreview(col colors) {
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0), s.Gap(12)).Children(func() {
-		if len(a.playlists.items) == 0 || a.playlists.selected < 0 || a.playlists.selected >= len(a.playlists.items) {
+// playlistPreviewHeader is the selected playlist's line: its name, the
+// counts and the actions of the moment.
+func (a *app) playlistPreviewHeader(col colors) {
+	p := &a.playlists
+	if len(p.items) == 0 || p.selected < 0 || p.selected >= len(p.items) {
+		return
+	}
+	playlist := p.items[p.selected]
+	selectedCount := a.selectedSongCount()
+
+	ui.Row().Style(s.Height(44), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		playlistIcon(col, playlist, 44)
+		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Text(playlist.Name).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(col.text), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
+			if a.playlists.selecting {
+				ui.Textf("已选 %d / %d 首", selectedCount, len(a.playlists.songs)).
+					Style(s.FontSize(12), s.TextColor(col.accent))
+			} else {
+				ui.Textf("%d 首", playlist.Count).Style(s.FontSize(12), s.TextColor(col.muted))
+			}
+		})
+		if a.playlists.loadingSongs {
+			ui.Spinner().Style(s.Width(15), s.Height(15))
+		} else if len(a.playlists.songs) > 0 {
+			ui.Row().Style(s.Gap(6), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+				if a.playlists.selecting {
+					allLabel := "全选"
+					if a.allSongsSelected() {
+						allLabel = "取消全选"
+					}
+					ghostButton(col, nil, allLabel, a.toggleAllSongs)
+					if selectedCount > 0 {
+						primaryButton(col, iconDownload, "下载所选", a.downloadSelectedSongs)
+					} else {
+						primaryButtonDisabled(col, iconDownload, "下载所选")
+					}
+					secondaryButton(col, nil, "退出", a.endSongSelection)
+				} else {
+					primaryButton(col, iconDownload, "下载歌单", a.downloadCurrentPlaylist)
+				}
+			})
+		}
+	})
+}
+
+type playlistPhase int
+
+const (
+	plPhaseNoSelection playlistPhase = iota
+	plPhaseLoading
+	plPhaseError
+	plPhaseEmpty
+	plPhaseList
+)
+
+type playlistMountKey struct {
+	phase playlistPhase
+	gen   int
+	dark  bool
+}
+
+// playlistSongsMount keeps the song list mounted across ordinary updates:
+// it is made anew only when the list itself changes phase or the look
+// changes, so background updates do not rebuild a thousand rows.
+func (a *app) playlistSongsMount(c *ui.Context, col colors) {
+	ui.DynamicOn(func() playlistMountKey {
+		_ = a.rev.Get()
+		return playlistMountKey{phase: a.playlistPhaseOf(), gen: a.themeGen.Get(), dark: c.Theme().Dark}
+	}, func(key playlistMountKey) {
+		col := a.buildColors(c)
+		switch key.phase {
+		case plPhaseNoSelection:
 			sheet(col, func() {
 				emptyState(col, iconPlay, "选择一个歌单", "左侧选择歌单后，这里会显示歌曲。")
 			})
-			return
-		}
-		playlist := a.playlists.items[a.playlists.selected]
-		selectedCount := a.selectedSongCount()
-
-		ui.Row().Style(s.Height(44), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			playlistIcon(col, playlist, 44)
-			ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
-				ui.Text(playlist.Name).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(col.text), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
-				if a.playlists.selecting {
-					ui.Textf("已选 %d / %d 首", selectedCount, len(a.playlists.songs)).
-						Style(s.FontSize(12), s.TextColor(col.accent))
-				} else {
-					ui.Textf("%d 首", playlist.Count).Style(s.FontSize(12), s.TextColor(col.muted))
-				}
-			})
-			if a.playlists.loadingSongs {
-				ui.Spinner().Style(s.Width(15), s.Height(15))
-			} else if len(a.playlists.songs) > 0 {
-				ui.Row().Style(s.Gap(6), s.NoShrink(true), s.Align(s.Center)).Children(func() {
-					if a.playlists.selecting {
-						allLabel := "全选"
-						if a.allSongsSelected() {
-							allLabel = "取消全选"
-						}
-						ghostButton(col, nil, allLabel, a.toggleAllSongs)
-						if selectedCount > 0 {
-							primaryButton(col, iconDownload, "下载所选", a.downloadSelectedSongs)
-						} else {
-							primaryButtonDisabled(col, iconDownload, "下载所选")
-						}
-						secondaryButton(col, nil, "退出", a.endSongSelection)
-					} else {
-						primaryButton(col, iconDownload, "下载歌单", a.downloadCurrentPlaylist)
-					}
-				})
-			}
-		})
-
-		switch {
-		case a.playlists.loadingSongs:
+		case plPhaseLoading:
 			loadingState(col, "正在加载歌曲…")
-		case a.playlists.err != "":
+		case plPhaseError:
 			softCard(col, func() {
 				ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
 					ui.Icon(iconAlert).Style(s.Width(15), s.Height(15), s.TextColor(col.red))
@@ -191,37 +239,142 @@ func (a *app) playlistPreview(col colors) {
 					})
 				})
 			})
-		case len(a.playlists.songs) == 0:
+		case plPhaseEmpty:
 			sheet(col, func() {
 				emptyState(col, iconMusic, "歌单为空", "这个歌单暂时没有可下载的歌曲。")
 			})
-		default:
-			if a.playlists.notice != "" {
+		case plPhaseList:
+			ui.Show(func() bool { _ = a.rev.Get(); return a.playlists.notice != "" }, func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
 					ui.Icon(iconAlert).Style(s.Width(14), s.Height(14), s.TextColor(col.gold))
-					ui.Text(a.playlists.notice).Style(s.FontSize(12), s.TextColor(col.muted), s.Grow(1), s.MaxLines(2))
+					ui.Text(func() string { _ = a.rev.Get(); return a.playlists.notice }).Style(s.FontSize(12), s.TextColor(col.muted), s.Grow(1), s.MaxLines(2))
 				})
-			}
+			})
 			listPanel(col, a.playlists.songsScroll, func() {
-				for i, song := range a.playlists.songs {
-					i, song := i, song
-					selected := a.playlists.selecting && a.playlists.selectedMids[song.Mid]
-					var longPress func()
-					if !a.playlists.selecting {
-						longPress = func() { a.beginSongSelectionWith(song) }
-					}
-					row := a.songRow(col, song, songRowOptions{
-						index:       i,
-						selected:    selected,
-						selectMode:  a.playlists.selecting,
-						onSelect:    func() { a.toggleSongSelection(song) },
-						onLongPress: longPress,
-					})
-					a.openSongMenu(row, song, a.playlists.selecting)
-				}
+				ui.For(func() []string { _ = a.rev.Get(); return a.playlistSongKeys() },
+					func(key string) string { return key },
+					func(key string) { a.playlistSongRowLive(col, key) })
 			})
 		}
 	})
+}
+
+func (a *app) playlistPhaseOf() playlistPhase {
+	p := &a.playlists
+	if len(p.items) == 0 || p.selected < 0 || p.selected >= len(p.items) {
+		return plPhaseNoSelection
+	}
+	if p.loadingSongs {
+		return plPhaseLoading
+	}
+	if p.err != "" {
+		return plPhaseError
+	}
+	if len(p.songs) == 0 {
+		return plPhaseEmpty
+	}
+	return plPhaseList
+}
+
+// playlistSongKeys names the rows by their place and MID: a reload that
+// reorders the list makes the rows anew, any other update keeps them.
+func (a *app) playlistSongKeys() []string {
+	songs := a.playlists.songs
+	keys := make([]string, len(songs))
+	for i, song := range songs {
+		keys[i] = strconv.Itoa(i) + ":" + song.Mid
+	}
+	return keys
+}
+
+func (a *app) playlistSongAt(key string) (int, *Song) {
+	head, mid, ok := strings.Cut(key, ":")
+	if !ok {
+		return -1, nil
+	}
+	index, err := strconv.Atoi(head)
+	if err != nil || index < 0 || index >= len(a.playlists.songs) {
+		return -1, nil
+	}
+	song := &a.playlists.songs[index]
+	if song.Mid != mid {
+		return -1, nil
+	}
+	return index, song
+}
+
+// playlistSongRowLive is one song of the selected playlist, made once per
+// key: selection and mode follow the update through bindings.
+func (a *app) playlistSongRowLive(col colors, key string) {
+	index, songPtr := a.playlistSongAt(key)
+	if songPtr == nil {
+		return
+	}
+	song := *songPtr
+	selected := func() bool { return a.playlists.selecting && a.playlists.selectedMids[song.Mid] }
+
+	row := ui.Row().Style(
+		s.Gap(10), s.Padding(7, 10), s.Height(52), s.Radius(8), s.Align(s.Center),
+		songRowHover(col),
+		s.Dynamic(func() s.Attr {
+			_ = a.rev.Get()
+			if selected() {
+				fill := col.accent.Alpha(0.06)
+				if col.dark {
+					fill = col.accent.Alpha(0.12)
+				}
+				return s.Of(s.Background(fill), s.Cursor(s.CursorPointer))
+			}
+			if a.playlists.selecting {
+				return s.Cursor(s.CursorPointer)
+			}
+			return s.Attr{}
+		}),
+	)
+	row.OnLongPress(func() {
+		if a.playlists.selecting {
+			return
+		}
+		a.playlists.suppressClick = true
+		a.beginSongSelectionWith(song)
+	})
+	row.OnClick(func() {
+		if !a.playlists.selecting {
+			return
+		}
+		if a.playlists.suppressClick {
+			a.playlists.suppressClick = false
+			return
+		}
+		a.toggleSongSelection(song)
+	})
+	row.Children(func() {
+		ui.Dynamic(func() {
+			_ = a.rev.Get()
+			if a.playlists.selecting {
+				ui.Row().Style(s.Width(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					songSelectionMark(col, selected())
+				})
+				return
+			}
+			ui.Textf("%02d", index+1).Style(s.Width(24), s.FontSize(11), s.TextColor(col.faint), s.SingleLine(true))
+		})
+		a.cover(col, song.AlbumMid, 34)
+		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(song.Title).Style(s.FontSize(13), s.FontWeight(400), s.TextColor(col.text), s.SingleLine(true)).TooltipTruncated()
+				if song.VIP {
+					ui.Text("VIP").Style(s.FontSize(9), s.FontWeight(600), s.TextColor(col.gold), s.SingleLine(true))
+				}
+				if song.Quality != "" {
+					ui.Text(song.Quality).Style(s.FontSize(10), s.TextColor(col.muted), s.SingleLine(true))
+				}
+			})
+			ui.Textf("%s · %s", song.Artist, song.Album).Style(s.FontSize(12), s.TextColor(col.muted), s.SingleLine(true))
+		})
+		ui.Text(song.Duration).Style(s.Width(38), s.FontSize(11), s.TextColor(col.faint), s.SingleLine(true))
+	})
+	a.openSongMenu(row, song, func() bool { return a.playlists.selecting })
 }
 
 func (a *app) beginSongSelectionWith(song Song) {

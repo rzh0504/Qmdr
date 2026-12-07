@@ -296,7 +296,7 @@ func (a *app) chartSongRow(col colors, song Song, index int) {
 			ui.Text(song.Artist).Style(s.FontSize(10), s.TextColor(col.muted), s.SingleLine(true), s.Ellipsis("…"))
 		})
 	})
-	a.openSongMenu(row, song, false)
+	a.openSongMenu(row, song, func() bool { return false })
 }
 
 func (a *app) searchResults(col colors) {
@@ -347,7 +347,7 @@ func (a *app) searchResults(col colors) {
 							a.enqueueSongs([]Song{song})
 						},
 					})
-					a.openSongMenu(row, song, false)
+					a.openSongMenu(row, song, func() bool { return false })
 				}
 			})
 			if a.search.loadingMore {

@@ -1,48 +1,31 @@
 package main
 
 import (
+	"fmt"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/format"
 )
 
-func (a *app) queueView(col colors) {
-	total, _, _, failed, active := a.queueCounts()
-	if total == 0 && len(a.queue.pending) == 0 {
-		emptyState(col, iconQueue, "队列为空", "在歌单中右键歌曲加入待下载队列，或直接下载歌曲。")
+// queueSection is the queue's heading, filter tabs and actions.
+func (a *app) queueSection(col colors) {
+	if len(a.queue.items) == 0 {
 		return
 	}
+	_, _, _, failed, active := a.queueCounts()
+	sectionHeader(col, "下载队列", func() {
+		ui.Textf("进行中 %d · 失败 %d", active, failed).Style(s.FontSize(12), s.TextColor(col.faint))
+	})
 
-	items := a.filteredQueue()
-
-	ui.Column().Style(s.Gap(10)).Children(func() {
-		if len(a.queue.pending) > 0 {
-			a.pendingSection(col)
+	ui.Row().Style(s.Height(32), s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+		a.queueFilterTabs(col)
+		ui.Spacer()
+		if !a.queue.downloading && failed > 0 {
+			ghostButton(col, iconTrash, "清理失败", a.clearFailed)
 		}
-		if len(a.queue.items) > 0 {
-			sectionHeader(col, "下载队列", func() {
-				ui.Textf("进行中 %d · 失败 %d", active, failed).Style(s.FontSize(12), s.TextColor(col.faint))
-			})
-
-			ui.Row().Style(s.Height(32), s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				a.queueFilterTabs(col)
-				ui.Spacer()
-				if !a.queue.downloading && failed > 0 {
-					ghostButton(col, iconTrash, "清理失败", a.clearFailed)
-				}
-				ui.Textf("%d 个任务", len(items)).Style(s.FontSize(12), s.TextColor(col.faint))
-			})
-
-			if len(items) == 0 {
-				emptyState(col, iconQueue, "没有符合条件的任务", "切换筛选条件查看其他任务。")
-			} else {
-				sheet(col, func() {
-					for _, item := range items {
-						a.queueRow(col, item)
-					}
-				})
-			}
-		}
+		ui.Text(func() string { _ = a.rev.Get(); return fmt.Sprintf("%d 个任务", len(a.filteredQueueIDs())) }).
+			Style(s.FontSize(12), s.TextColor(col.faint))
 	})
 }
 
@@ -101,77 +84,96 @@ func (a *app) pendingSection(col colors) {
 	})
 }
 
-func (a *app) queueRow(col colors, item QueueItem) {
+// queueRows keeps the keyed rows mounted: a progress tick or a landing
+// cover repaints what changed without rebuilding the list.
+func (a *app) queueRows(col colors) {
+	ui.Show(func() bool { _ = a.rev.Get(); return len(a.queue.items) > 0 }, func() {
+		sheet(col, func() {
+			ui.Show(func() bool { _ = a.rev.Get(); return len(a.filteredQueueIDs()) == 0 }, func() {
+				emptyState(col, iconQueue, "没有符合条件的任务", "切换筛选条件查看其他任务。")
+			})
+			ui.For(func() []int { _ = a.rev.Get(); return a.filteredQueueIDs() },
+				func(id int) int { return id },
+				func(id int) { a.queueRowLive(col, id) })
+		})
+	})
+}
+
+// queueRowLive is one queue row, made once per task: what changes while
+// the task runs follows its own signal.
+func (a *app) queueRowLive(col colors, id int) {
+	item := a.queueItem(id)
+	if item == nil {
+		return
+	}
+	song := item.Song
+	sig := a.queueRowSignal(id)
+
 	row := ui.Row().Style(s.Gap(9), s.Padding(6, 10), s.Height(54), s.Radius(8), s.Align(s.Center), songRowHover(col))
 	row.Children(func() {
-		fg := col.muted
-		switch item.Status {
-		case StatusDownloading:
-			fg = col.accent
-		case StatusDone:
-			fg = col.green
-		case StatusFailed:
-			fg = col.red
-		case StatusCancelled:
-			fg = col.gold
-		}
 		ui.Row().Style(s.Gap(6), s.Width(66), s.Align(s.Center)).Children(func() {
-			statusIcon(col, item.Status)
-			ui.Text(item.Status.Label()).Style(s.FontSize(11), s.TextColor(fg), s.SingleLine(true))
+			ui.Icon(func() *ui.SVG { return statusIconSVG(sig.Get().status) }).
+				Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color { return statusIconTint(col, sig.Get().status) }))
+			ui.Text(func() string { return sig.Get().status.Label() }).
+				Style(s.FontSize(11), s.TextColor(func() s.Color { return statusIconTint(col, sig.Get().status) }), s.SingleLine(true))
 		})
 
 		ui.Row().Style(s.Gap(9), s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
-			a.cover(col, item.Song.AlbumMid, 30)
+			a.cover(col, song.AlbumMid, 30)
 			ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					ui.Text(item.Song.Title).Style(s.FontSize(13), s.FontWeight(400), s.TextColor(col.text), s.SingleLine(true))
-					if item.Song.VIP {
+					ui.Text(song.Title).Style(s.FontSize(13), s.FontWeight(400), s.TextColor(col.text), s.SingleLine(true))
+					if song.VIP {
 						ui.Text("VIP").Style(s.FontSize(9), s.FontWeight(600), s.TextColor(col.gold))
 					}
 				})
-				if item.Error != "" {
-					ui.Text(item.Error).Style(s.FontSize(11), s.TextColor(col.red), s.SingleLine(true))
-				} else {
-					ui.Text(item.Song.Artist).Style(s.FontSize(12), s.TextColor(col.muted), s.SingleLine(true))
-				}
+				ui.Show(func() bool { return sig.Get().err == "" }, func() {
+					ui.Text(song.Artist).Style(s.FontSize(12), s.TextColor(col.muted), s.SingleLine(true))
+				}, func() {
+					ui.Text(func() string { return sig.Get().err }).Style(s.FontSize(11), s.TextColor(col.red), s.SingleLine(true))
+				})
 			})
 		})
 
-		ui.Text(item.Quality).Style(s.Width(56), s.FontSize(11), s.TextColor(col.muted), s.SingleLine(true))
-		ui.Text(format.ByteSize(item.FileSize)).Style(s.Width(70), s.FontSize(11), s.TextColor(col.muted), s.SingleLine(true))
+		ui.Text(func() string { return sig.Get().quality }).Style(s.Width(56), s.FontSize(11), s.TextColor(col.muted), s.SingleLine(true))
+		ui.Text(func() string { return format.ByteSize(sig.Get().size) }).Style(s.Width(70), s.FontSize(11), s.TextColor(col.muted), s.SingleLine(true))
 
 		progressBox := ui.Box().Style(s.Width(84))
 		progressBox.Children(func() {
-			if item.Status == StatusDownloading {
+			ui.Show(func() bool { return sig.Get().status == StatusDownloading }, func() {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 					track := ui.Box().Style(s.Height(3), s.Grow(1), s.Radius(2), s.Background(col.chip))
 					track.Children(func() {
-						if item.Progress > 0 {
-							ui.Box().Style(s.Height(3), s.Width(s.Percent(float32(item.Progress*100))), s.Radius(2), s.Background(col.accent))
-						}
+						ui.Box().Style(
+							s.Height(3), s.Radius(2), s.Background(col.accent),
+							s.Width(func() s.Length { return s.Percent(float32(sig.Get().progress * 100)) }),
+						)
 					})
-					ui.Textf("%.0f%%", item.Progress*100).Style(s.Width(38), s.FontSize(11), s.TextColor(col.muted), s.TextAlign(s.End), s.SingleLine(true))
+					ui.Text(func() string { return fmt.Sprintf("%.0f%%", sig.Get().progress*100) }).
+						Style(s.Width(38), s.FontSize(11), s.TextColor(col.muted), s.TextAlign(s.End), s.SingleLine(true))
+				})
+			})
+		})
+
+		ui.DynamicOn(func() QueueStatus { return sig.Get().status }, func(status QueueStatus) {
+			switch status {
+			case StatusDownloading:
+				iconButton(col, iconX, "取消下载 "+song.Title, func() {
+					a.cancelTask(id)
+				})
+			case StatusFailed, StatusCancelled:
+				iconButton(col, iconRefresh, "重试 "+song.Title, func() {
+					a.retryItem(id)
+				})
+			case StatusDone, StatusSkipped:
+				iconButton(col, iconFolder, "打开下载目录", func() {
+					a.openDownloadDir()
+				})
+			case StatusWaiting:
+				iconButton(col, iconTrash, "移除 "+song.Title, func() {
+					a.removeItem(id)
 				})
 			}
 		})
-
-		switch item.Status {
-		case StatusDownloading:
-			iconButton(col, iconX, "取消下载 "+item.Song.Title, func() {
-				a.cancelTask(item.ID)
-			})
-		case StatusFailed, StatusCancelled:
-			iconButton(col, iconRefresh, "重试 "+item.Song.Title, func() {
-				a.retryItem(item.ID)
-			})
-		case StatusDone, StatusSkipped:
-			iconButton(col, iconFolder, "打开下载目录", func() {
-				a.openDownloadDir()
-			})
-		case StatusWaiting:
-			iconButton(col, iconTrash, "移除 "+item.Song.Title, func() {
-				a.removeItem(item.ID)
-			})
-		}
 	})
 }

@@ -141,21 +141,11 @@ func (a *app) pageSlotMount(c *ui.Context) {
 		case viewSearch:
 			a.searchPageMount(col)
 		case viewPlaylists:
-			padColumn(func() {
-				ui.Dynamic(func() {
-					_ = a.rev.Get()
-					a.playlistsView(a.buildColors(c))
-				})
-			})
+			a.playlistsPageMount(c, col)
 		case viewTagStudio:
 			a.tagStudioPageMount(c, col)
 		case viewQueue, viewHistory:
-			padColumn(func() {
-				ui.Dynamic(func() {
-					_ = a.rev.Get()
-					a.downloadsView(a.buildColors(c))
-				})
-			})
+			a.downloadsPageMount(c, col)
 		case viewSettings:
 			a.settingsPageMount(c, col)
 		}

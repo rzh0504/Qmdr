@@ -5,22 +5,38 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func statusIcon(col colors, status QueueStatus) ui.Element {
-	icon := iconClock
-	fg := col.muted
+func statusIconSVG(status QueueStatus) *ui.SVG {
 	switch status {
 	case StatusDownloading:
-		icon, fg = iconDownload, col.accent
+		return iconDownload
 	case StatusDone:
-		icon, fg = iconCheck, col.green
+		return iconCheck
 	case StatusFailed:
-		icon, fg = iconAlert, col.red
+		return iconAlert
 	case StatusCancelled:
-		icon, fg = iconX, col.gold
-	case StatusWaiting:
-		icon, fg = iconClock, col.muted
+		return iconX
+	default:
+		return iconClock
 	}
-	return ui.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(fg))
+}
+
+func statusIconTint(col colors, status QueueStatus) s.Color {
+	switch status {
+	case StatusDownloading:
+		return col.accent
+	case StatusDone:
+		return col.green
+	case StatusFailed:
+		return col.red
+	case StatusCancelled:
+		return col.gold
+	default:
+		return col.muted
+	}
+}
+
+func statusIcon(col colors, status QueueStatus) ui.Element {
+	return ui.Icon(statusIconSVG(status)).Style(s.Width(14), s.Height(14), s.TextColor(statusIconTint(col, status)))
 }
 
 func playlistIcon(col colors, playlist Playlist, size float32) ui.Element {

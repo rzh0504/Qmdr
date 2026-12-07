@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/qqmusic"
 	"github.com/rzh0504/qmdr/internal/settings"
 )
@@ -282,6 +283,9 @@ func (a *app) clearCompleted() {
 		a.setToast("没有已完成的任务")
 		return
 	}
+	for _, id := range removedIDs {
+		delete(a.queue.rowSigs, id)
+	}
 	a.deleteStoredQueueItems(removedIDs)
 	a.appendLog(fmt.Sprintf("已清理 %d 个已完成任务", removed), "info")
 	a.setToast(fmt.Sprintf("已清理 %d 个已完成任务", removed))
@@ -304,6 +308,9 @@ func (a *app) clearFailed() {
 		a.setToast("没有失败的任务")
 		return
 	}
+	for _, id := range removedIDs {
+		delete(a.queue.rowSigs, id)
+	}
 	a.deleteStoredQueueItems(removedIDs)
 	a.appendLog(fmt.Sprintf("已清理 %d 个失败任务", removed), "info")
 	a.setToast(fmt.Sprintf("已清理 %d 个失败任务", removed))
@@ -323,6 +330,7 @@ func (a *app) retryItem(id int) {
 	item.Error = ""
 	item.FileSize = 0
 	a.persistQueueItem(*item)
+	a.syncQueueRow(id)
 	a.appendLog("重新加入队列："+item.Song.Title, "info")
 	a.startQueue()
 }
@@ -343,6 +351,7 @@ func (a *app) removeItem(id int) {
 		return
 	}
 	a.queue.items = append(a.queue.items[:index], a.queue.items[index+1:]...)
+	delete(a.queue.rowSigs, id)
 	a.deleteStoredQueueItems([]int{id})
 	a.refresh()
 }
@@ -358,7 +367,9 @@ func (a *app) queueItem(id int) *QueueItem {
 
 // filteredQueue returns the items of the selected filter newest first, so
 // songs added later come first.
-func (a *app) filteredQueue() []QueueItem {
+// filteredQueueIDs returns the IDs of the items the selected filter shows,
+// newest first, so songs added later come first.
+func (a *app) filteredQueueIDs() []int {
 	match := func(item QueueItem) bool {
 		switch a.queue.filter {
 		case 1:
@@ -371,13 +382,38 @@ func (a *app) filteredQueue() []QueueItem {
 			return true
 		}
 	}
-	out := make([]QueueItem, 0, len(a.queue.items))
+	out := make([]int, 0, len(a.queue.items))
 	for i := len(a.queue.items) - 1; i >= 0; i-- {
 		if match(a.queue.items[i]) {
-			out = append(out, a.queue.items[i])
+			out = append(out, a.queue.items[i].ID)
 		}
 	}
 	return out
+}
+
+// queueRowSignal is the live state of one queue row, made on first show.
+func (a *app) queueRowSignal(id int) *ui.Signal[queueRowState] {
+	sig := a.queue.rowSigs[id]
+	if sig == nil {
+		sig = ui.NewSignal(a.queueRowStateNow(id))
+		a.queue.rowSigs[id] = sig
+	}
+	return sig
+}
+
+// queueRowStateNow reads the row's state from its item.
+func (a *app) queueRowStateNow(id int) queueRowState {
+	if item := a.queueItem(id); item != nil {
+		return queueRowState{status: item.Status, progress: item.Progress, err: item.Error, size: item.FileSize, quality: item.Quality}
+	}
+	return queueRowState{}
+}
+
+// syncQueueRow tells a shown row its item changed.
+func (a *app) syncQueueRow(id int) {
+	if sig := a.queue.rowSigs[id]; sig != nil {
+		sig.Set(a.queueRowStateNow(id))
+	}
 }
 
 func (a *app) openDownloadDir() {
