@@ -73,7 +73,7 @@ func selectControl(col colors, value *string, options []string, width float32, b
 			))
 		for _, option := range options {
 			option := option
-			item := sel.Item(option).Style(s.Height(28), s.Padding(0, 10), s.Radius(6), s.Align(s.Center),
+			item := sel.Item(option).Style(s.Height(28), s.Padding(0, 10), s.Radius(6), s.Align(s.Center), s.TextColor(col.text),
 				s.Focused(s.Background(col.accent), s.TextColor(col.accentText)),
 				s.Dynamic(func() s.Attr {
 					if option == sig.Get() {
@@ -82,7 +82,7 @@ func selectControl(col colors, value *string, options []string, width float32, b
 					return s.Attr{}
 				}))
 			item.Children(func() {
-				ui.Text(option).Style(s.FontSize(13), s.TextColor(col.text), s.SingleLine(true))
+				ui.Text(option).Style(s.FontSize(13), s.SingleLine(true))
 			})
 		}
 	})
