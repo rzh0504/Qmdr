@@ -388,7 +388,6 @@ func (a *app) finishLogin() {
 	} else {
 		a.toast = "登录成功"
 	}
-	a.refresh()
 }
 
 func (a *app) stopQRPolling() {

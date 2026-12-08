@@ -67,7 +67,6 @@ func (a *app) checkUpdates() {
 				a.updateInfo.url = ""
 				a.updateInfo.open.Set(true)
 			}
-			a.refresh()
 		})
 	}()
 }
@@ -88,7 +87,6 @@ func (a *app) checkUpdatesOnWeb() {
 				a.update(func() {
 					a.updating = false
 					a.toast = "检查更新时出现异常，请稍后重试"
-					a.refresh()
 				})
 			}
 		}()
@@ -117,7 +115,6 @@ func (a *app) checkUpdatesOnWeb() {
 				a.updateInfo.url = releaseURL
 				a.updateInfo.open.Set(true)
 			}
-			a.refresh()
 		})
 	}()
 }
@@ -142,18 +139,15 @@ func (a *app) installUpdate() {
 			}
 			a.update(func() {
 				a.updateProgress = progress
-				a.refresh()
 			})
 		})
 		a.update(func() {
 			a.updateInstalling = false
 			if err != nil {
 				a.toast = "更新安装失败：" + friendlyError(err)
-				a.refresh()
 				return
 			}
 			a.updateInstalled = true
-			a.refresh()
 		})
 	}()
 }

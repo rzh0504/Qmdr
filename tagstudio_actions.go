@@ -599,7 +599,6 @@ func (a *app) pickTagStudioCover() {
 			s.draft.CoverMIME = mime
 			s.cover = bitmap
 			s.dirty = true
-			a.refresh()
 		})
 	}()
 }

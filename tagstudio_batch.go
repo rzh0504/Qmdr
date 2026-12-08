@@ -242,7 +242,6 @@ func (a *app) startTagBatchFill() {
 				if status == batchUpdated {
 					a.refreshTagEntryAfterBatch(item.path, info)
 				}
-				a.refresh()
 			})
 			// 每个文件处理完都稍作停顿，降低连续请求的密度。
 			batchPause()
@@ -255,7 +254,6 @@ func (a *app) startTagBatchFill() {
 			}
 			a.toast = fmt.Sprintf("批量补全完成：已补全 %d · 无更新 %d · 未匹配 %d · 失败 %d%s",
 				tally.updated, tally.noop, tally.unmatched, tally.failed, note)
-			a.refresh()
 		})
 	}()
 }
