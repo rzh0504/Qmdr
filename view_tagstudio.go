@@ -61,7 +61,7 @@ func (a *app) tagStudioPageMount(c *ui.Context, col colors) {
 	if st.sortBy == "" {
 		st.sortBy = tagSortNatural
 	}
-	a.ensureTagHistoryReady()
+	a.ensureTagHistoryReady(c)
 	ui.Show(st.batchModeSig, func() {
 		a.tagBatchPageMount(c, col)
 	}, func() {
@@ -144,7 +144,7 @@ func (a *app) tagStudioPanelMount(c *ui.Context, col colors) {
 	ui.DynamicOn(func() tagPanelKey {
 		_ = a.rev.Get()
 		return tagPanelKey{
-			phase: a.tagPanelPhaseOf(),
+			phase: a.tagPanelPhaseOf(c),
 			path:  a.tagStudio.loadedPath,
 			gen:   a.themeGen.Get(),
 			dark:  c.Theme().Dark,
@@ -178,7 +178,7 @@ func (a *app) tagStudioPanelMount(c *ui.Context, col colors) {
 
 // ensureTagHistoryReady fills the list from the download history once it
 // has loaded, however long after the page was opened.
-func (a *app) ensureTagHistoryReady() {
+func (a *app) ensureTagHistoryReady(c *ui.Context) {
 	st := &a.tagStudio
 	if st.source == "history" && !st.historyReady && !a.history.loading {
 		st.historyReady = true
@@ -192,14 +192,14 @@ func (a *app) ensureTagHistoryReady() {
 			if !(first.loaded && samePath(st.loadedPath, first.path)) {
 				st.loading = true
 			}
-			a.updateNoRev(func() { a.loadTagEntry(0, true) })
+			c.Post(func() { a.loadTagEntry(0, true) })
 		}
 	}
 }
 
-func (a *app) tagPanelPhaseOf() tagPanelPhase {
+func (a *app) tagPanelPhaseOf(c *ui.Context) tagPanelPhase {
 	st := &a.tagStudio
-	a.ensureTagHistoryReady()
+	a.ensureTagHistoryReady(c)
 	if st.source == "history" && !st.historyReady && a.history.loading {
 		return tagPanelLoading
 	}
