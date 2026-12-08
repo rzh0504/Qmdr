@@ -469,6 +469,7 @@ func main() {
 	mygo.App.WhenReady(func() {
 		if err := os.MkdirAll(a.downloadDir, 0o755); err != nil {
 			a.downloadDir = settings.DefaultDownloadDir()
+			a.downloadDirSig.Set(a.downloadDir)
 		}
 		cleanPartFiles(a.downloadDir)
 		options := mygo.WindowOptions{
