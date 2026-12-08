@@ -42,6 +42,8 @@ jobs:
     needs: [test, draft-release]
     strategy:
       fail-fast: false
+      # 串行上传，避免 macOS 与 Linux 并发上传同名 install.sh 触发 422 竞态
+      max-parallel: 1
       matrix:
         include:
           - { name: macOS, os: macos-latest, platform: "darwin/arm64,darwin/amd64" }
