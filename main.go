@@ -16,6 +16,7 @@ import (
 
 func (a *app) viewRoot() {
 	c := ui.Current()
+	a.applyTheme(c)
 
 	// Animated values belong to the component that makes them and stop
 	// with it; the chrome's are made here, in the root view that lasts as
@@ -60,7 +61,7 @@ func (a *app) viewRoot() {
 			// fields, so rebuilding costs nothing while typing elsewhere.
 			ui.Dynamic(func() {
 				_ = a.rev.Get()
-				a.sidebar(a.themeColors(c))
+				a.sidebar(a.buildColors(c))
 			})
 			main := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(cardGap, cardGap, cardGap, cardGap))
 			main.Children(func() {
@@ -90,13 +91,14 @@ func (a *app) viewRoot() {
 		}
 	})
 
-	// Each toast shows once.
-	ui.Dynamic(func() {
+	// Each toast shows once, posted after render so Toast's own signal
+	// update never runs during a view pass.
+	ui.Effect(func() {
 		_ = a.rev.Get()
 		if a.toast != "" {
 			msg := a.toast
 			a.toast = ""
-			c.Toast(msg)
+			c.Post(func() { c.Toast(msg) })
 		}
 	})
 
@@ -105,7 +107,7 @@ func (a *app) viewRoot() {
 	ui.Dynamic(func() {
 		_ = a.rev.Get()
 		a.syncBadge()
-		col := a.themeColors(c)
+		col := a.buildColors(c)
 		a.qrModal(col)
 		a.musicIDModal(col)
 		a.clearHistoryModal(col)

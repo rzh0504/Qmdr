@@ -273,6 +273,7 @@ func (a *app) backgroundTile(col colors, w wash) {
 	tile.OnClick(func() {
 		a.background = w.id
 		a.saveSettings()
+		a.applyTheme(ui.Current())
 		a.syncWindowBackground()
 		a.bumpTheme()
 		a.refresh()

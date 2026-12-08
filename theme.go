@@ -23,11 +23,6 @@ type colors struct {
 	fieldStroke, sheetHover, segThumb, edge             s.Color
 }
 
-func (a *app) themeColors(c *ui.Context) colors {
-	a.applyTheme(c)
-	return a.buildColors(c)
-}
-
 // themeApplyKey identifies the look the applied theme was built for, so
 // SetTheme only runs when it changes: SetTheme notifies theme readers,
 // and a view that reads the theme and sets it again would loop.
@@ -61,7 +56,7 @@ func (a *app) applyTheme(c *ui.Context) {
 }
 
 func (a *app) themeFor(c *ui.Context, col colors) ui.Theme {
-	t := *c.Theme()
+	t := *ui.Untrack(func() *ui.Theme { return c.Theme() })
 	t.Dark = col.dark
 	t.Background = col.bg
 	t.Surface = col.control
