@@ -241,10 +241,24 @@ func smoothPanelLive(e ui.Element, c *ui.Context, colOf func() colors, radius fl
 		e = e.Style(s.Overflow(s.Clip))
 	}
 	e = e.Style(s.Shadow(func() []s.BoxShadow {
+		_ = c.Theme().Dark
 		return liftShadows(colOf())
 	}))
 	if runtime.GOOS == "darwin" {
-		e = e.Style(s.Background(func() s.Color { return colOf().card }))
+		e = e.Style(
+			s.Background(func() s.Color {
+				_ = c.Theme().Dark
+				return colOf().card
+			}),
+			s.Dynamic(func() s.Attr {
+				_ = c.Theme().Dark
+				col := colOf()
+				if col.dark {
+					return s.Of(s.BorderWidth(1), s.BorderColor(col.edge))
+				}
+				return s.BorderWidth(0)
+			}),
+		)
 		return e
 	}
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
