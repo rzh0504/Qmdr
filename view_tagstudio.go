@@ -185,7 +185,14 @@ func (a *app) ensureTagHistoryReady() {
 		a.rebuildTagHistory(false)
 		if st.selected < 0 && len(st.historyEntries) > 0 {
 			st.selected = 0
-			a.loadTagEntry(0, false)
+			// Show the loading state right away unless the entry is already
+			// in the editor; the entry itself loads once the render is
+			// done, since filling the form's signals is not a render's job.
+			first := st.historyEntries[0]
+			if !(first.loaded && samePath(st.loadedPath, first.path)) {
+				st.loading = true
+			}
+			a.updateNoRev(func() { a.loadTagEntry(0, true) })
 		}
 	}
 }
