@@ -1,7 +1,7 @@
 {
   "name": "Qmdr",
   "identifier": "com.rzh0504.qmdr",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "icon": "assets/icons/QMDR.png",
   "updates": {
     "publicKey": "NlAQ0svLvqeY82ZghXCEDAghqWoLt0zXM6pxeLoZHvk=",
