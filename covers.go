@@ -72,7 +72,6 @@ func (a *app) cover(col colors, albumMid string, size float32) ui.Element {
 			a.coverPlaceholder(col, size)
 			return
 		}
-		a.coverBitmap(albumMid)
 		sig := a.coverSignal(albumMid)
 		ui.DynamicOn(func() int { return sig.Get() }, func(int) {
 			if bitmap := a.coverBitmap(albumMid); bitmap != nil {
@@ -190,5 +189,6 @@ func (a *app) evictOldestCover() {
 	}
 	if oldest != "" {
 		delete(a.covers.cache, oldest)
+		delete(a.covers.sigs, oldest)
 	}
 }
