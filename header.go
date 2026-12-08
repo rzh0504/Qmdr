@@ -130,25 +130,28 @@ func (a *app) windowControls(col colors) {
 			a.win.Minimize()
 		})
 
-		maximized := a.win.IsMaximized()
-		label, icon := "最大化", iconWinMaximize
-		if maximized {
-			label, icon = "还原", iconWinRestore
-		}
-		maximize := ui.ButtonBase().Style(
-			s.Width(28), s.Height(26), s.Radius(6), s.Justify(s.Center), s.Align(s.Center), s.TextColor(col.muted),
-			s.Hover(s.TextColor(col.text), s.Background(col.cardHover)),
-			s.Pressed(s.Background(col.cardHover.Alpha(0.12))),
-		).Label(label).MaximizeButton()
-		maximize.Children(func() {
-			ui.Icon(icon).Style(s.Width(15), s.Height(15))
-		})
-		maximize.OnClick(func() {
+		ui.Dynamic(func() {
+			_ = ui.Current().Size().Get()
+			maximized := a.win.IsMaximized()
+			label, icon := "最大化", iconWinMaximize
 			if maximized {
-				a.win.Unmaximize()
-			} else {
-				a.win.Maximize()
+				label, icon = "还原", iconWinRestore
 			}
+			maximize := ui.ButtonBase().Style(
+				s.Width(28), s.Height(26), s.Radius(6), s.Justify(s.Center), s.Align(s.Center), s.TextColor(col.muted),
+				s.Hover(s.TextColor(col.text), s.Background(col.cardHover)),
+				s.Pressed(s.Background(col.cardHover.Alpha(0.12))),
+			).Label(label).MaximizeButton()
+			maximize.Children(func() {
+				ui.Icon(icon).Style(s.Width(15), s.Height(15))
+			})
+			maximize.OnClick(func() {
+				if a.win.IsMaximized() {
+					a.win.Unmaximize()
+				} else {
+					a.win.Maximize()
+				}
+			})
 		})
 
 		closeButton := ui.ButtonBase().Style(
