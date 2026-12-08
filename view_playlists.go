@@ -352,8 +352,9 @@ func (a *app) playlistSongRowLive(col colors, key string) {
 	row.Children(func() {
 		ui.Dynamic(func() {
 			if a.playlists.selectingSig.Get() {
+				picked := a.playlists.selectedSet.Has(song.Mid)
 				ui.Row().Style(s.Width(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					songSelectionMark(col, a.playlists.selectedSet.Has(song.Mid))
+					songSelectionMark(col, picked)
 				})
 				return
 			}
