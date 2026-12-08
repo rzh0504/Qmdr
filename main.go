@@ -177,7 +177,7 @@ func (a *app) openQR(kind string) {
 	a.refresh()
 
 	go func() {
-		current := func() bool { return a.login.qrOpen.Get() && a.login.qrSeq == session }
+		current := func() bool { return a.login.qrOpen.Peek() && a.login.qrSeq == session }
 		defer func() {
 			if recovered := recover(); recovered != nil {
 				log.Printf("qr login panic: %v", recovered)
@@ -391,19 +391,28 @@ func (a *app) finishLogin() {
 	a.refresh()
 }
 
-func (a *app) closeQR() {
+func (a *app) stopQRPolling() {
 	if a.login.qrCancel != nil {
 		a.login.qrCancel()
 		a.login.qrCancel = nil
 	}
-	a.login.qrOpen.Set(false)
 	a.login.qrFailed = false
 	a.login.qrBitmap = nil
 	a.login.qrStatus = ""
+}
+
+func (a *app) closeQR() {
+	a.login.qrOpen.Set(false)
+	a.stopQRPolling()
 	a.refresh()
 }
 
 func (a *app) qrModal() {
+	watchChange(a.login.qrOpen, func(open, _ bool) {
+		if !open {
+			a.stopQRPolling()
+		}
+	})
 	ui.DialogBase(a.login.qrOpen, func(backdrop, panel ui.Element) {
 		col := a.buildColors(ui.Current())
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.4)))
