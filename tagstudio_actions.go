@@ -103,6 +103,13 @@ func (a *app) requestTagSource(source string) {
 	}
 	a.requestTagStudioAction(func() {
 		s.source = source
+		if s.sourceAnim != nil {
+			if source == "files" {
+				s.sourceAnim.Set(1)
+			} else {
+				s.sourceAnim.Set(0)
+			}
+		}
 		s.selected = -1
 		a.clearTagDraft()
 		if len(s.activeEntries()) > 0 {

@@ -340,6 +340,14 @@ func (a *app) setPage(page string) {
 	default:
 		a.view = viewSearch
 	}
+	if a.downloadsAnim != nil {
+		switch a.view {
+		case viewQueue:
+			a.downloadsAnim.Set(0)
+		case viewHistory:
+			a.downloadsAnim.Set(1)
+		}
+	}
 	a.viewSig.Set(a.view)
 }
 

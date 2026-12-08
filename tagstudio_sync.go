@@ -242,6 +242,9 @@ func (a *app) openTagStudioRecord(record history.Record) {
 		a.viewSig.Set(a.view)
 		s := &a.tagStudio
 		s.source = "history"
+		if s.sourceAnim != nil {
+			s.sourceAnim.Set(0)
+		}
 		if !s.historyReady {
 			s.historyReady = true
 			a.rebuildTagHistory(false)
