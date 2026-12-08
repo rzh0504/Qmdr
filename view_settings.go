@@ -255,7 +255,9 @@ func (a *app) appearanceSettings(col colors) {
 
 func (a *app) applyAppearance() {
 	a.saveSettings()
-	mygo.Theme.SetSource(themeSource(a.appearance))
+	if a.win != nil {
+		mygo.Theme.SetSource(themeSource(a.appearance))
+	}
 	// Apply the look before the re-render so every rebuilt region reads
 	// the new theme, not the one still in effect.
 	a.applyTheme(ui.Current())
