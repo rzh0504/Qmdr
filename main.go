@@ -102,24 +102,25 @@ func (a *app) viewRoot() {
 		}
 	})
 
-	// Dialogs and the context menu sit above everything and are rebuilt
-	// as the state behind them changes.
+	// Dialogs mount once and stay alive across ordinary state updates, so
+	// inputs inside them keep focus while background work runs.
+	a.qrModal()
+	a.musicIDModal()
+	a.clearHistoryModal()
+	a.deleteHistoryModal()
+	a.logoutModal()
+	a.tagStudioDiscardModal()
+	a.tagStudioLyricsModal()
+	a.tagMatchModal()
+	a.tagBatchConfirmModal()
+	a.aboutModal()
+	a.updateModal()
+
+	// The taskbar badge and the context menu follow state changes.
 	ui.Dynamic(func() {
 		_ = a.rev.Get()
 		a.syncBadge()
-		col := a.buildColors(c)
-		a.qrModal(col)
-		a.musicIDModal(col)
-		a.clearHistoryModal(col)
-		a.deleteHistoryModal(col)
-		a.logoutModal(col)
-		a.tagStudioDiscardModal(col)
-		a.tagStudioLyricsModal(col)
-		a.tagMatchModal(col)
-		a.tagBatchConfirmModal(col)
-		a.aboutModal(col)
-		a.updateModal(col)
-		a.menuView(col)
+		a.menuView(a.buildColors(c))
 	})
 }
 
@@ -402,45 +403,50 @@ func (a *app) closeQR() {
 	a.refresh()
 }
 
-func (a *app) qrModal(col colors) {
+func (a *app) qrModal() {
 	ui.DialogBase(a.login.qrOpen, func(backdrop, panel ui.Element) {
+		col := a.buildColors(ui.Current())
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.4)))
 		panel.Style(s.Width(336), s.Padding(18))
 		smoothPanel(panel, col, 16, col.card, false)
 		panel.Style(s.Shadow(s.BoxShadow{Y: 16, Blur: 40, Color: col.floatShadow}))
 		panel.Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-					ui.Textf("%s登录", a.login.qrType).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(col.text), s.Grow(1))
-					iconButton(col, iconX, "关闭", a.closeQR)
-				})
+			ui.Dynamic(func() {
+				_ = a.rev.Get()
+				col := a.buildColors(ui.Current())
+				ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+						ui.Textf("%s登录", a.login.qrType).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(col.text), s.Grow(1))
+						iconButton(col, iconX, "关闭", a.closeQR)
+					})
 
-				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
-					qr := ui.Box().Style(s.Width(208), s.Height(208), s.Radius(10), s.Padding(10), s.Background(s.RGB(255, 255, 255)), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(col.border))
-					qr.Children(func() {
-						switch {
-						case a.login.qrBitmap != nil:
-							ui.Image(a.login.qrBitmap).Style(s.Width(188), s.Height(188))
-						case a.login.qrFailed:
-							ui.Icon(iconAlert).Style(s.Width(22), s.Height(22), s.TextColor(col.red))
-						default:
-							ui.Spinner().Style(s.Width(22), s.Height(22))
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+						qr := ui.Box().Style(s.Width(208), s.Height(208), s.Radius(10), s.Padding(10), s.Background(s.RGB(255, 255, 255)), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), s.BorderColor(col.border))
+						qr.Children(func() {
+							switch {
+							case a.login.qrBitmap != nil:
+								ui.Image(a.login.qrBitmap).Style(s.Width(188), s.Height(188))
+							case a.login.qrFailed:
+								ui.Icon(iconAlert).Style(s.Width(22), s.Height(22), s.TextColor(col.red))
+							default:
+								ui.Spinner().Style(s.Width(22), s.Height(22))
+							}
+						})
+					})
+
+					statusColor := col.muted
+					if a.login.qrFailed {
+						statusColor = col.red
+					}
+					ui.Text(a.login.qrStatus).Style(s.FontSize(12), s.TextColor(statusColor))
+					ui.Row().Style(s.Gap(6), s.Justify(s.End)).Children(func() {
+						secondaryButton(col, nil, "关闭", a.closeQR)
+						if a.login.qrBitmap != nil || a.login.qrFailed {
+							primaryButton(col, iconRefresh, "重新获取", func() {
+								a.openQR(a.login.qrType)
+							})
 						}
 					})
-				})
-
-				statusColor := col.muted
-				if a.login.qrFailed {
-					statusColor = col.red
-				}
-				ui.Text(a.login.qrStatus).Style(s.FontSize(12), s.TextColor(statusColor))
-				ui.Row().Style(s.Gap(6), s.Justify(s.End)).Children(func() {
-					secondaryButton(col, nil, "关闭", a.closeQR)
-					if a.login.qrBitmap != nil || a.login.qrFailed {
-						primaryButton(col, iconRefresh, "重新获取", func() {
-							a.openQR(a.login.qrType)
-						})
-					}
 				})
 			})
 		})

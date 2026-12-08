@@ -242,8 +242,8 @@ func (a *app) confirmClearHistory() {
 	a.refresh()
 }
 
-func (a *app) clearHistoryModal(col colors) {
-	a.modal(col, a.history.confirmClear, "清空下载历史", 380, func(close func()) {
+func (a *app) clearHistoryModal() {
+	a.modal(a.history.confirmClear, "清空下载历史", 380, func(col colors, close func()) {
 		ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
 			ui.Icon(iconAlert).Style(style.Width(20), style.Height(20), style.TextColor(col.gold))
 			ui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -512,8 +512,8 @@ func (a *app) confirmDeleteHistory(ids []int64) {
 	a.refresh()
 }
 
-func (a *app) deleteHistoryModal(col colors) {
-	a.modal(col, a.history.confirmDelete, "删除下载记录", 380, func(close func()) {
+func (a *app) deleteHistoryModal() {
+	a.modal(a.history.confirmDelete, "删除下载记录", 380, func(col colors, close func()) {
 		ids := a.history.deleteIDs
 		title := "确定删除这条下载记录吗？"
 		if len(ids) == 1 {

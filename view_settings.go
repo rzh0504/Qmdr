@@ -218,8 +218,8 @@ func (a *app) vipLabel() string {
 	}
 }
 
-func (a *app) logoutModal(col colors) {
-	a.modal(col, a.login.confirmLogout, "退出登录", 380, func(close func()) {
+func (a *app) logoutModal() {
+	a.modal(a.login.confirmLogout, "退出登录", 380, func(col colors, close func()) {
 		ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
 			ui.Icon(iconAlert).Style(s.Width(20), s.Height(20), s.TextColor(col.gold))
 			ui.Column().Style(s.Gap(4), s.Grow(1), s.MinWidth(0)).Children(func() {

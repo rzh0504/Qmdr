@@ -250,7 +250,7 @@ type tagStudioState struct {
 	matchOpen    *ui.Signal[bool]
 	matchFor     string
 	matchSlot    asyncSlot
-	matchQuery   string
+	matchQuery   *ui.Signal[string]
 	matchResults []qqmusic.Song
 	matchLoading bool
 	matchErr     string

@@ -837,8 +837,9 @@ func validMusicID(id string) bool {
 	return true
 }
 
-func (a *app) musicIDModal(col colors) {
+func (a *app) musicIDModal() {
 	ui.DialogBase(a.playlists.musicIDOpen, func(backdrop, panel ui.Element) {
+		col := a.buildColors(ui.Current())
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.4)))
 		panel.Style(s.Width(376), s.Padding(18))
 		smoothPanel(panel, col, 16, col.card, false)
@@ -852,9 +853,12 @@ func (a *app) musicIDModal(col colors) {
 				ui.Text("输入 QQ 音乐的数字 music ID，查看该用户公开的歌单。其他用户的「我喜欢」不可读取。").
 					Style(s.FontSize(12), s.TextColor(col.muted), s.MaxWidth(340), s.LineHeight(1.45))
 				textFieldSignal(col, a.playlists.musicIDInput, "QQ 音乐数字 ID", 340, 34, nil, a.submitMusicID)
-				if a.playlists.musicIDErr != "" {
-					ui.Text(a.playlists.musicIDErr).Style(s.FontSize(12), s.TextColor(col.red))
-				}
+				ui.Dynamic(func() {
+					_ = a.rev.Get()
+					if a.playlists.musicIDErr != "" {
+						ui.Text(a.playlists.musicIDErr).Style(s.FontSize(12), s.TextColor(col.red))
+					}
+				})
 				ui.Row().Style(s.Gap(6), s.Justify(s.End)).Children(func() {
 					secondaryButton(col, nil, "取消", a.closeMusicIDModal)
 					primaryButton(col, iconUser, "查看", a.submitMusicID)

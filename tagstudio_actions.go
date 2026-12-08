@@ -73,9 +73,9 @@ func (a *app) discardTagChanges() {
 	a.refresh()
 }
 
-func (a *app) tagStudioDiscardModal(col colors) {
+func (a *app) tagStudioDiscardModal() {
 	s := &a.tagStudio
-	a.modal(col, s.confirmDiscard, "未保存的更改", 380, func(close func()) {
+	a.modal(s.confirmDiscard, "未保存的更改", 380, func(col colors, close func()) {
 		ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
 			ui.Icon(iconAlert).Style(style.Width(20), style.Height(20), style.TextColor(col.gold))
 			ui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {

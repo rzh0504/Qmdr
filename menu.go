@@ -77,8 +77,8 @@ func (a *app) showAbout() {
 	a.update(func() { a.aboutOpen.Set(true) })
 }
 
-func (a *app) aboutModal(col colors) {
-	a.modal(col, a.aboutOpen, "关于 Qmdr", 400, func(close func()) {
+func (a *app) aboutModal() {
+	a.modal(a.aboutOpen, "关于 Qmdr", 400, func(col colors, close func()) {
 		ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
 			a.logoMark(col, 40)
 			ui.Column().Style(s.Gap(3), s.Grow(1), s.MinWidth(0)).Children(func() {

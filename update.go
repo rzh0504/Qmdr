@@ -162,8 +162,8 @@ func isUpdateAvailable(latest, current string) bool {
 	return version.Compare(latest, current) > 0
 }
 
-func (a *app) updateModal(col colors) {
-	a.modal(col, a.updateInfo.open, "发现新版本", 440, func(close func()) {
+func (a *app) updateModal() {
+	a.modal(a.updateInfo.open, "发现新版本", 440, func(col colors, close func()) {
 		ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
 			ui.Icon(iconUpdate).Style(s.Width(20), s.Height(20), s.TextColor(col.accent))
 			ui.Column().Style(s.Gap(4), s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -179,39 +179,42 @@ func (a *app) updateModal(col colors) {
 				ui.Text(a.updateInfo.notes).Style(s.FontSize(12), s.TextColor(col.muted), s.LineHeight(1.5), s.Width(s.Fill))
 			})
 		}
-		switch {
-		case a.updateInstalled:
-			track := ui.Box().Style(s.Height(4), s.Width(s.Fill), s.Radius(2), s.Background(col.chip))
-			track.Children(func() {
-				ui.Box().Style(s.Height(4), s.Width(s.Percent(100)), s.Radius(2), s.Background(col.green))
-			})
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text("更新完成，重启应用生效").Style(s.FontSize(12), s.TextColor(col.muted), s.Grow(1))
-				primaryButton(col, iconPlay, "重启应用", func() { mygo.App.Relaunch() })
-			})
-		case a.updateInstalling:
-			track := ui.Box().Style(s.Height(4), s.Width(s.Fill), s.Radius(2), s.Background(col.chip))
-			track.Children(func() {
-				if a.updateProgress > 0 {
-					ui.Box().Style(s.Height(4), s.Width(s.Percent(float32(a.updateProgress*100))), s.Radius(2), s.Background(col.accent))
-				}
-			})
-			ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
-				ui.Textf("下载中 %.0f%%", a.updateProgress*100).Style(s.FontSize(12), s.TextColor(col.muted))
-			})
-		default:
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				secondaryButton(col, nil, "稍后", close)
-				if a.updateReady != nil {
-					primaryButton(col, iconDownload, "立即更新", func() { a.installUpdate() })
-				} else {
-					primaryButton(col, iconExternal, "打开发布页", func() {
-						close()
-						a.openURL(a.updateInfo.url)
-					})
-				}
-			})
-		}
+		ui.Dynamic(func() {
+			_ = a.rev.Get()
+			switch {
+			case a.updateInstalled:
+				track := ui.Box().Style(s.Height(4), s.Width(s.Fill), s.Radius(2), s.Background(col.chip))
+				track.Children(func() {
+					ui.Box().Style(s.Height(4), s.Width(s.Percent(100)), s.Radius(2), s.Background(col.green))
+				})
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text("更新完成，重启应用生效").Style(s.FontSize(12), s.TextColor(col.muted), s.Grow(1))
+					primaryButton(col, iconPlay, "重启应用", func() { mygo.App.Relaunch() })
+				})
+			case a.updateInstalling:
+				track := ui.Box().Style(s.Height(4), s.Width(s.Fill), s.Radius(2), s.Background(col.chip))
+				track.Children(func() {
+					if a.updateProgress > 0 {
+						ui.Box().Style(s.Height(4), s.Width(s.Percent(float32(a.updateProgress*100))), s.Radius(2), s.Background(col.accent))
+					}
+				})
+				ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+					ui.Textf("下载中 %.0f%%", a.updateProgress*100).Style(s.FontSize(12), s.TextColor(col.muted))
+				})
+			default:
+				ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+					secondaryButton(col, nil, "稍后", close)
+					if a.updateReady != nil {
+						primaryButton(col, iconDownload, "立即更新", func() { a.installUpdate() })
+					} else {
+						primaryButton(col, iconExternal, "打开发布页", func() {
+							close()
+							a.openURL(a.updateInfo.url)
+						})
+					}
+				})
+			}
+		})
 	})
 }
 

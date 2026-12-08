@@ -369,8 +369,8 @@ func (a *app) requestTagLyrics() {
 	a.fetchTagStudioLyrics()
 }
 
-func (a *app) tagStudioLyricsModal(col colors) {
-	a.modal(col, a.tagStudio.confirmLyricsOverwrite, "覆盖已修改的歌词", 380, func(close func()) {
+func (a *app) tagStudioLyricsModal() {
+	a.modal(a.tagStudio.confirmLyricsOverwrite, "覆盖已修改的歌词", 380, func(col colors, close func()) {
 		ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
 			ui.Icon(iconAlert).Style(style.Width(20), style.Height(20), style.TextColor(col.gold))
 			ui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
@@ -451,12 +451,13 @@ func (a *app) openTagMatch() {
 		return
 	}
 	s.matchFor = entry.path
-	s.matchQuery = a.tagMatchQuery(entry)
+	query := a.tagMatchQuery(entry)
+	s.matchQuery.Set(query)
 	s.matchResults = nil
 	s.matchErr = ""
 	s.matchOpen.Set(true)
 	a.refresh()
-	if strings.TrimSpace(s.matchQuery) != "" {
+	if strings.TrimSpace(query) != "" {
 		a.searchTagMatch()
 	}
 }
@@ -486,7 +487,7 @@ func (a *app) searchTagMatch() {
 	if s.matchLoading {
 		return
 	}
-	query := strings.TrimSpace(s.matchQuery)
+	query := strings.TrimSpace(s.matchQuery.Peek())
 	if query == "" {
 		a.setToast("请输入歌曲名或歌手")
 		return
@@ -543,58 +544,64 @@ func (a *app) bindTagMatch(song qqmusic.Song) {
 	a.setToast("已关联「" + song.Title + "」，保存后关联写入文件")
 }
 
-func (a *app) tagMatchModal(col colors) {
+func (a *app) tagMatchModal() {
 	s := &a.tagStudio
-	a.modal(col, s.matchOpen, "搜索匹配歌曲", 460, func(close func()) {
+	a.modal(s.matchOpen, "搜索匹配歌曲", 460, func(col colors, close func()) {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 			ui.Text("已按文件信息自动搜索，结果不对可修改关键词重搜；点选关联后即可补全信息，保存时关联写入文件。").
 				Style(style.FontSize(12), style.TextColor(col.muted), style.LineHeight(1.35))
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-				a.textField(col, &s.matchQuery, "歌曲名或歌手", 0, 30, nil, a.searchTagMatch)
-				if s.matchLoading {
-					ui.Spinner().Style(style.Width(14), style.Height(14), style.NoShrink(true))
-				} else {
-					secondaryButton(col, iconSearch, "搜索", a.searchTagMatch)
-				}
-			})
-			switch {
-			case s.matchErr != "":
-				ui.Row().Style(style.Gap(9), style.Align(style.Center)).Children(func() {
-					ui.Icon(iconAlert).Style(style.Width(14), style.Height(14), style.TextColor(col.red))
-					ui.Text(s.matchErr).Style(style.FontSize(12), style.TextColor(col.red), style.Grow(1), style.MaxLines(2))
-				})
-			case len(s.matchResults) == 0 && !s.matchLoading:
-				ui.Text("输入关键词开始搜索").Style(style.FontSize(12), style.TextColor(col.faint))
-			}
-			if len(s.matchResults) > 0 {
-				ui.ScrollView().Style(style.Width(style.Fill), style.Height(264), style.Gap(1)).Children(func() {
-					for _, song := range s.matchResults {
-						song := song
-						row := ui.ButtonBase().Style(style.Width(style.Fill), style.Height(46), style.Radius(8), style.Padding(6, 8), style.Gap(9), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(song.Title)
-						row.Style(style.Hover(style.Background(col.sheetHover)))
-						row.OnClick(func() {
-							close()
-							a.bindTagMatch(song)
-						})
-						row.Children(func() {
-							ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
-								ui.Text(song.Title).Style(style.FontSize(13), style.TextColor(col.text), style.SingleLine(true))
-								detail := strings.Join(song.Artists, " / ")
-								if song.Album != "" {
-									if detail != "" {
-										detail += " · "
-									}
-									detail += song.Album
-								}
-								ui.Text(detail).Style(style.FontSize(11), style.TextColor(col.muted), style.SingleLine(true), style.Ellipsis("…"))
-							})
-							if song.VIP {
-								ui.Text("VIP").Style(style.FontSize(9), style.FontWeight(600), style.TextColor(col.gold), style.NoShrink(true))
-							}
-						})
+				textFieldSignal(col, s.matchQuery, "歌曲名或歌手", 0, 30, nil, a.searchTagMatch)
+				ui.Dynamic(func() {
+					_ = a.rev.Get()
+					if s.matchLoading {
+						ui.Spinner().Style(style.Width(14), style.Height(14), style.NoShrink(true))
+					} else {
+						secondaryButton(col, iconSearch, "搜索", a.searchTagMatch)
 					}
 				})
-			}
+			})
+			ui.Dynamic(func() {
+				_ = a.rev.Get()
+				switch {
+				case s.matchErr != "":
+					ui.Row().Style(style.Gap(9), style.Align(style.Center)).Children(func() {
+						ui.Icon(iconAlert).Style(style.Width(14), style.Height(14), style.TextColor(col.red))
+						ui.Text(s.matchErr).Style(style.FontSize(12), style.TextColor(col.red), style.Grow(1), style.MaxLines(2))
+					})
+				case len(s.matchResults) == 0 && !s.matchLoading:
+					ui.Text("输入关键词开始搜索").Style(style.FontSize(12), style.TextColor(col.faint))
+				}
+				if len(s.matchResults) > 0 {
+					ui.ScrollView().Style(style.Width(style.Fill), style.Height(264), style.Gap(1)).Children(func() {
+						for _, song := range s.matchResults {
+							song := song
+							row := ui.ButtonBase().Style(style.Width(style.Fill), style.Height(46), style.Radius(8), style.Padding(6, 8), style.Gap(9), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(song.Title)
+							row.Style(style.Hover(style.Background(col.sheetHover)))
+							row.OnClick(func() {
+								close()
+								a.bindTagMatch(song)
+							})
+							row.Children(func() {
+								ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
+									ui.Text(song.Title).Style(style.FontSize(13), style.TextColor(col.text), style.SingleLine(true))
+									detail := strings.Join(song.Artists, " / ")
+									if song.Album != "" {
+										if detail != "" {
+											detail += " · "
+										}
+										detail += song.Album
+									}
+									ui.Text(detail).Style(style.FontSize(11), style.TextColor(col.muted), style.SingleLine(true), style.Ellipsis("…"))
+								})
+								if song.VIP {
+									ui.Text("VIP").Style(style.FontSize(9), style.FontWeight(600), style.TextColor(col.gold), style.NoShrink(true))
+								}
+							})
+						}
+					})
+				}
+			})
 		})
 	})
 }

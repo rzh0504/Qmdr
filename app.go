@@ -152,6 +152,7 @@ func newApp() *app {
 			confirmDiscard:         ui.NewSignal(false),
 			confirmLyricsOverwrite: ui.NewSignal(false),
 			matchOpen:              ui.NewSignal(false),
+			matchQuery:             ui.NewSignal(""),
 		},
 		quality:      cfg.Quality,
 		downloadDir:  cfg.DownloadDir,

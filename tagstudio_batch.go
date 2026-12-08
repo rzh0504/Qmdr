@@ -139,8 +139,8 @@ func (a *app) openTagBatchConfirm() {
 	a.refresh()
 }
 
-func (a *app) tagBatchConfirmModal(col colors) {
-	a.modal(col, a.tagStudio.batchConfirm, "批量补全", 420, func(close func()) {
+func (a *app) tagBatchConfirmModal() {
+	a.modal(a.tagStudio.batchConfirm, "批量补全", 420, func(col colors, close func()) {
 		ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
 			ui.Icon(iconSparkles).Style(style.Width(20), style.Height(20), style.TextColor(col.accent))
 			ui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
