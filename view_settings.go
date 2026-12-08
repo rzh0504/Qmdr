@@ -428,7 +428,7 @@ func (a *app) reloadCredential() {
 	a.playlists.notice = ""
 	a.playlists.items = nil
 	a.playlists.selected = -1
-	a.playlists.songs = nil
+	a.setPlaylistSongs(nil)
 	a.resetSongSelection()
 	a.restorePlaylistCache()
 	a.resetUserProfile()

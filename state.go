@@ -65,9 +65,12 @@ type playlistState struct {
 	items    []Playlist
 	selected int
 	songs    []Song
+	songsRev *ui.Signal[int]
 
 	selecting     bool
+	selectingSig  *ui.Signal[bool]
 	selectedMids  map[string]bool
+	selectedSet   *ui.Set[string]
 	suppressClick bool
 
 	musicIDOpen  *ui.Signal[bool]

@@ -251,7 +251,7 @@ func (a *app) playlistSongsMount(c *ui.Context, col colors) {
 				})
 			})
 			listPanel(col, a.playlists.songsScroll, func() {
-				ui.For(func() []string { _ = a.rev.Get(); return a.playlistSongKeys() },
+				ui.For(func() []string { _ = a.playlists.songsRev.Get(); return a.playlistSongKeys() },
 					func(key string) string { return key },
 					func(key string) { a.playlistSongRowLive(col, key) })
 			})
@@ -311,13 +311,14 @@ func (a *app) playlistSongRowLive(col colors, key string) {
 		return
 	}
 	song := *songPtr
-	selected := func() bool { return a.playlists.selecting && a.playlists.selectedMids[song.Mid] }
+	selected := func() bool {
+		return a.playlists.selectingSig.Get() && a.playlists.selectedSet.Has(song.Mid)
+	}
 
 	row := ui.Row().Style(
 		s.Gap(10), s.Padding(7, 10), s.Height(52), s.Radius(8), s.Align(s.Center),
 		songRowHover(col),
 		s.Dynamic(func() s.Attr {
-			_ = a.rev.Get()
 			if selected() {
 				fill := col.accent.Alpha(0.06)
 				if col.dark {
@@ -325,7 +326,7 @@ func (a *app) playlistSongRowLive(col colors, key string) {
 				}
 				return s.Of(s.Background(fill), s.Cursor(s.CursorPointer))
 			}
-			if a.playlists.selecting {
+			if a.playlists.selectingSig.Get() {
 				return s.Cursor(s.CursorPointer)
 			}
 			return s.Attr{}
@@ -350,10 +351,9 @@ func (a *app) playlistSongRowLive(col colors, key string) {
 	})
 	row.Children(func() {
 		ui.Dynamic(func() {
-			_ = a.rev.Get()
-			if a.playlists.selecting {
+			if a.playlists.selectingSig.Get() {
 				ui.Row().Style(s.Width(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					songSelectionMark(col, selected())
+					songSelectionMark(col, a.playlists.selectedSet.Has(song.Mid))
 				})
 				return
 			}
@@ -377,6 +377,13 @@ func (a *app) playlistSongRowLive(col colors, key string) {
 	a.openSongMenu(row, song, func() bool { return a.playlists.selecting })
 }
 
+func (a *app) setPlaylistSongs(songs []Song) {
+	a.playlists.songs = songs
+	if a.playlists.songsRev != nil {
+		a.playlists.songsRev.Set(a.playlists.songsRev.Peek() + 1)
+	}
+}
+
 func (a *app) beginSongSelectionWith(song Song) {
 	if strings.TrimSpace(song.Mid) == "" {
 		a.setToast("歌曲缺少 MID，无法下载")
@@ -384,9 +391,18 @@ func (a *app) beginSongSelectionWith(song Song) {
 	}
 	if !a.playlists.selecting {
 		a.playlists.selecting = true
+		if a.playlists.selectingSig != nil {
+			a.playlists.selectingSig.Set(true)
+		}
 		a.playlists.selectedMids = make(map[string]bool)
+		if a.playlists.selectedSet != nil {
+			a.playlists.selectedSet.Clear()
+		}
 	}
 	a.playlists.selectedMids[song.Mid] = true
+	if a.playlists.selectedSet != nil {
+		a.playlists.selectedSet.Add(song.Mid)
+	}
 	if a.selectedSongCount() == 0 {
 		a.resetSongSelection()
 	}
@@ -400,7 +416,13 @@ func (a *app) endSongSelection() {
 
 func (a *app) resetSongSelection() {
 	a.playlists.selecting = false
+	if a.playlists.selectingSig != nil {
+		a.playlists.selectingSig.Set(false)
+	}
 	a.playlists.selectedMids = make(map[string]bool)
+	if a.playlists.selectedSet != nil {
+		a.playlists.selectedSet.Clear()
+	}
 	a.playlists.suppressClick = false
 }
 
@@ -414,11 +436,17 @@ func (a *app) toggleSongSelection(song Song) {
 	}
 	if a.playlists.selectedMids[song.Mid] {
 		delete(a.playlists.selectedMids, song.Mid)
+		if a.playlists.selectedSet != nil {
+			a.playlists.selectedSet.Delete(song.Mid)
+		}
 		if a.selectedSongCount() == 0 {
 			a.resetSongSelection()
 		}
 	} else {
 		a.playlists.selectedMids[song.Mid] = true
+		if a.playlists.selectedSet != nil {
+			a.playlists.selectedSet.Add(song.Mid)
+		}
 	}
 	a.refresh()
 }
@@ -435,12 +463,19 @@ func (a *app) toggleAllSongs() {
 
 func (a *app) selectAllSongs() {
 	next := make(map[string]bool, len(a.playlists.songs))
+	keys := make([]string, 0, len(a.playlists.songs))
 	for _, song := range a.playlists.songs {
 		if strings.TrimSpace(song.Mid) != "" {
-			next[song.Mid] = true
+			if !next[song.Mid] {
+				next[song.Mid] = true
+				keys = append(keys, song.Mid)
+			}
 		}
 	}
 	a.playlists.selectedMids = next
+	if a.playlists.selectedSet != nil {
+		a.playlists.selectedSet.Replace(keys...)
+	}
 	if len(next) == 0 {
 		a.resetSongSelection()
 	}
@@ -520,12 +555,17 @@ func (a *app) pruneSongSelection() {
 		return
 	}
 	next := make(map[string]bool, len(a.playlists.selectedMids))
+	keys := make([]string, 0, len(a.playlists.selectedMids))
 	for _, song := range a.playlists.songs {
-		if a.playlists.selectedMids[song.Mid] {
+		if a.playlists.selectedMids[song.Mid] && !next[song.Mid] {
 			next[song.Mid] = true
+			keys = append(keys, song.Mid)
 		}
 	}
 	a.playlists.selectedMids = next
+	if a.playlists.selectedSet != nil {
+		a.playlists.selectedSet.Replace(keys...)
+	}
 	if a.selectedSongCount() == 0 {
 		a.resetSongSelection()
 	}
@@ -604,7 +644,7 @@ func (a *app) applyPlaylistsQuiet(playlists []Playlist) {
 		}
 	}
 	if a.playlists.selected < 0 {
-		a.playlists.songs = nil
+		a.setPlaylistSongs(nil)
 		a.playlists.songsSlot.reset()
 		a.playlists.loadingSongs = false
 		a.playlists.err = ""
@@ -662,7 +702,7 @@ func (a *app) refreshSelectedSongsQuiet() {
 			if songsEqual(a.playlists.songs, mapped) {
 				return
 			}
-			a.playlists.songs = mapped
+			a.setPlaylistSongs(mapped)
 			a.pruneSongSelection()
 			if !a.viewingOtherPlaylists() {
 				a.savePlaylistCache()
@@ -718,7 +758,7 @@ func (a *app) loadOwnPlaylists() {
 	a.playlists.notice = ""
 	a.playlists.items = nil
 	a.playlists.selected = -1
-	a.playlists.songs = nil
+	a.setPlaylistSongs(nil)
 	a.resetSongSelection()
 	a.restorePlaylistCache()
 	if len(a.playlists.items) > 0 {
@@ -751,7 +791,7 @@ func (a *app) loadPlaylistsFor(owner string) {
 	a.playlists.notice = ""
 	a.playlists.items = nil
 	a.playlists.selected = -1
-	a.playlists.songs = nil
+	a.setPlaylistSongs(nil)
 	a.resetSongSelection()
 	a.playlists.musicIDOpen.Set(false)
 	a.playlists.musicIDErr = ""
@@ -775,7 +815,7 @@ func (a *app) loadPlaylistsFor(owner string) {
 			}
 			a.playlists.items = list
 			a.playlists.selected = -1
-			a.playlists.songs = nil
+			a.setPlaylistSongs(nil)
 			if !a.viewingOtherPlaylists() {
 				a.savePlaylistCache()
 			}
@@ -883,14 +923,14 @@ func (a *app) loadPlaylistSongs(index int) {
 		a.playlists.loadingSongs = false
 		a.playlists.err = "其他用户的「我喜欢」不公开"
 		a.playlists.notice = ""
-		a.playlists.songs = nil
+		a.setPlaylistSongs(nil)
 		a.refresh()
 		return
 	}
 	a.playlists.loadingSongs = true
 	a.playlists.err = ""
 	a.playlists.notice = ""
-	a.playlists.songs = nil
+	a.setPlaylistSongs(nil)
 	a.refresh()
 	var page qqmusic.PlaylistPage
 	a.async(&a.playlists.songsSlot, 30*time.Second,
@@ -905,7 +945,7 @@ func (a *app) loadPlaylistSongs(index int) {
 				a.playlists.err = friendlyError(err)
 				return
 			}
-			a.playlists.songs = mapSongs(page)
+			a.setPlaylistSongs(mapSongs(page))
 			a.playlists.notice = truncationNotice(page)
 			a.savePlaylistCache()
 		})

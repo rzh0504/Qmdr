@@ -15,11 +15,12 @@ func (a *app) restorePlaylistCache() {
 	a.playlists.owner = a.api.UserID()
 	a.playlists.items = cache.Playlists
 	a.playlists.selected = cache.Selected
-	a.playlists.songs = cache.Songs
-	if a.playlists.selected < 0 || a.playlists.selected >= len(a.playlists.items) || len(a.playlists.songs) == 0 {
+	if a.playlists.selected < 0 || a.playlists.selected >= len(a.playlists.items) || len(cache.Songs) == 0 {
 		a.playlists.selected = -1
-		a.playlists.songs = nil
+		a.setPlaylistSongs(nil)
+		return
 	}
+	a.setPlaylistSongs(cache.Songs)
 }
 
 func (a *app) savePlaylistCache() {

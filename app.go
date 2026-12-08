@@ -127,7 +127,7 @@ func newApp() *app {
 		metaCovers:   metadataCoverState{cache: map[string]metadataCover{}, pending: map[string]*metadataCoverCall{}},
 		queue:        queueState{pending: pending.Load(), scroll: ui.NewScrollState(), rowSigs: map[int]*ui.Signal[queueRowState]{}},
 		search:       searchState{query: ui.NewSignal(""), scroll: ui.NewScrollState()},
-		playlists:    playlistState{owner: userID, selected: -1, selectedMids: map[string]bool{}, musicIDOpen: ui.NewSignal(false), musicIDInput: ui.NewSignal(""), listScroll: ui.NewScrollState(), songsScroll: ui.NewScrollState()},
+		playlists:    playlistState{owner: userID, selected: -1, songsRev: ui.NewSignal(0), selectingSig: ui.NewSignal(false), selectedMids: map[string]bool{}, selectedSet: ui.NewSet[string](), musicIDOpen: ui.NewSignal(false), musicIDInput: ui.NewSignal(""), listScroll: ui.NewScrollState(), songsScroll: ui.NewScrollState()},
 		history:      historyState{loading: true, confirmClear: ui.NewSignal(false), confirmDelete: ui.NewSignal(false), scroll: ui.NewScrollState()},
 		login:        loginState{loggedIn: api.HasCredential(), userID: displayUser, loginType: loginType, qrOpen: ui.NewSignal(false), confirmLogout: ui.NewSignal(false)},
 		aboutOpen:    ui.NewSignal(false),
@@ -202,7 +202,7 @@ func (a *app) clearAccountState() {
 	a.playlists.notice = ""
 	a.playlists.items = nil
 	a.playlists.selected = -1
-	a.playlists.songs = nil
+	a.setPlaylistSongs(nil)
 	a.resetSongSelection()
 }
 
