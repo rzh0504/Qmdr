@@ -95,9 +95,7 @@ func (a *app) tagStudioSummary(col colors) {
 			})
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Gap(2)).Children(func() {
 				ui.Row().Style(style.Width(style.Fill), style.Height(22), style.Gap(6), style.Align(style.Center)).Children(func() {
-					ui.Text(func() string { return a.tagSummaryTitle(entry) }).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(col.text), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(
-
-						60)), style.NoShrink(true))
+					ui.Text(func() string { return a.tagSummaryTitle(entry) }).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(col.text), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(60)), style.NoShrink(true))
 					if s.dirty {
 						badge := ui.Row().Style(style.Height(18), style.Padding(0, 7), style.Radius(9), style.Align(style.Center), style.NoShrink(true), style.Background(col.accent.Alpha(0.12)), style.BorderWidth(1), style.BorderColor(col.accent.Alpha(0.30)))
 						badge.Children(func() {

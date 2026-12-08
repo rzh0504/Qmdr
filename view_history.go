@@ -411,8 +411,6 @@ func (a *app) historyRow(col colors, index int, record history.Record) {
 	a.openHistoryMenu(row, record)
 }
 
-func (a *app) stopHistoryPress() {}
-
 func (a *app) beginHistorySelectionWith(record history.Record) {
 	if record.ID == 0 {
 		return

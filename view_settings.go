@@ -28,10 +28,7 @@ func (a *app) settingsPageMount(c *ui.Context, col colors) {
 							a.accountSettings(col)
 						})
 					})
-					ui.Dynamic(func() {
-						_ = a.rev.Get()
-						a.appearanceSettings(a.buildColors(c))
-					})
+					a.appearanceSettings(col)
 					a.settingsGroup(col, "下载", func() {
 						a.downloadSettings(col)
 					})

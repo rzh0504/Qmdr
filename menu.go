@@ -82,9 +82,9 @@ func (a *app) aboutModal() {
 		ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
 			a.logoMark(col, 40)
 			ui.Column().Style(s.Gap(3), s.Grow(1), s.MinWidth(0)).Children(func() {
-								ui.Textf("Qmdr %s", appVersion).Style(s.FontSize(14), s.TextColor(col.text))
-								ui.Text("QQ 音乐下载器").Style(s.FontSize(12), s.TextColor(col.muted))
-								ui.Text("GPL-3.0 · MyGo 原生 UI").Style(s.FontSize(12), s.TextColor(col.faint))
+				ui.Textf("Qmdr %s", appVersion).Style(s.FontSize(14), s.TextColor(col.text))
+				ui.Text("QQ 音乐下载器").Style(s.FontSize(12), s.TextColor(col.muted))
+				ui.Text("GPL-3.0 · MyGo 原生 UI").Style(s.FontSize(12), s.TextColor(col.faint))
 			})
 		})
 		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {

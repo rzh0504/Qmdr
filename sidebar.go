@@ -1,7 +1,6 @@
 package main
 
 import (
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

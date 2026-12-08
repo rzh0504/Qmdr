@@ -46,7 +46,7 @@ func (a *app) queueFilterTabs(col colors) ui.Element {
 				))
 			}
 			attrs = append(attrs, s.Checked(thumb...), s.Hover(s.Background(col.cardHover)))
-			seg := ui.ButtonBase().Style(attrs...).Label(label).Checked(func() bool { return i == a.queue.filter })
+			seg := ui.ButtonBase().Style(attrs...).Label(label).Checked(i == a.queue.filter)
 			seg.OnClick(func() {
 				a.queue.filter = i
 				a.refresh()
