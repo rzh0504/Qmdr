@@ -4,6 +4,7 @@ import (
 	"math"
 	"runtime"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -106,11 +107,10 @@ func smoothRectPath(r ui.Rect, radius float32) ui.Path {
 // smoothFlat fills a flat surface, with no shadow, in a continuous
 // rounded rectangle on platforms whose renderer rounds corners
 // circularly.
-func smoothFlat(e ui.Element, col colors, radius float32, fill ui.Color) ui.Element {
-	e.Radius(radius)
+func smoothFlat(e ui.Element, col colors, radius float32, fill s.Color) ui.Element {
+	e = e.Style(s.Radius(radius))
 	if runtime.GOOS == "darwin" {
-		e.Background(fill)
-		return e
+		return e.Style(s.Background(fill))
 	}
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		path := smoothRectPath(snapRect(p, r), radius)
@@ -119,10 +119,43 @@ func smoothFlat(e ui.Element, col colors, radius float32, fill ui.Color) ui.Elem
 	return e
 }
 
+// smoothFlatStates fills a control whose fill follows hover and press,
+// keeping the continuous corner: the states repaint the drawn fill.
+func smoothFlatStates(e ui.Element, col colors, radius float32, normal, hover, pressed s.Color) ui.Element {
+	hov := ui.NewSignal(false)
+	prs := ui.NewSignal(false)
+	e.OnHover(func(in bool) { hov.Set(in) })
+	e.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			prs.Set(true)
+		case ui.PointerRelease, ui.PointerCancel:
+			prs.Set(false)
+		}
+	})
+	e = e.Style(s.Radius(radius))
+	e.Draw(func(p *ui.Painter, r ui.Rect) {
+		fill := normal
+		if prs.Peek() {
+			fill = pressed
+		} else if hov.Peek() {
+			fill = hover
+		}
+		path := smoothRectPath(snapRect(p, r), radius)
+		p.FillPath(&path, fill)
+	})
+	ui.Effect(func() {
+		hov.Get()
+		prs.Get()
+		e.Repaint()
+	})
+	return e
+}
+
 // smoothGradientTile fills a tile with its base and glow gradients in a
 // continuous rounded rectangle, with its shadow and dark edge.
 func smoothGradientTile(e ui.Element, col colors, radius float32, base, glow ui.LinearGradient) ui.Element {
-	e.Radius(radius)
+	e = e.Style(s.Radius(radius))
 	e = lift(e, col)
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		path := smoothRectPath(snapRect(p, r), radius)
@@ -136,42 +169,42 @@ func smoothGradientTile(e ui.Element, col colors, radius float32, base, glow ui.
 }
 
 // smoothFace fills and lifts a control's face in a continuous rounded
-// rectangle, with the shadow of its secondary buttons.
-func smoothFace(e ui.Element, col colors, radius float32, fill ui.Color) ui.Element {
-	e.Radius(radius)
-	if runtime.GOOS == "darwin" {
-		return face(e, col, fill)
-	}
+// rectangle, with the shadow of its secondary buttons, following hover
+// and press.
+func smoothFace(e ui.Element, col colors, radius float32, normal, hover, pressed s.Color) ui.Element {
 	if col.dark {
 		e = lift(e, col)
 	} else {
-		e = e.Shadow(0, 0.5, 1.5, 0, ui.RGBA(0, 0, 0, 0.13)).
-			Shadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.05))
+		e = e.Style(s.Shadow(
+			s.BoxShadow{Y: 0.5, Blur: 1.5, Color: s.RGBA(0, 0, 0, 0.13)},
+			s.BoxShadow{Spread: 0.5, Color: s.RGBA(0, 0, 0, 0.05)},
+		))
 	}
-	e.Draw(func(p *ui.Painter, r ui.Rect) {
-		path := smoothRectPath(snapRect(p, r), radius)
-		p.FillPath(&path, fill)
-		if col.dark {
-			p.StrokePath(&path, 1, col.edge)
-		}
-	})
-	return e
+	return smoothFlatStates(e, col, radius, normal, hover, pressed)
 }
 
 // smoothField fills a text field's frame in a continuous rounded
-// rectangle, with its inside stroke and the glow of a focus.
-func smoothField(e ui.Element, col colors, radius float32, fill, stroke, focus ui.Color, glow float32) ui.Element {
-	e.Radius(radius)
-	if glow > 0 {
-		e.Shadow(0, 0, 0, 3.5*glow, focus.Alpha(0.32*glow))
-	}
+// rectangle, with its inside stroke and the glow of a focus. focused is
+// followed: the glow eases in and out with it.
+func smoothField(e ui.Element, col colors, radius float32, fill, stroke, focus s.Color, focused func() bool) ui.Element {
+	e = e.Style(s.Radius(radius))
+	e = e.Style(s.Shadow(func() []s.BoxShadow {
+		if !focused() {
+			return nil
+		}
+		return []s.BoxShadow{{Blur: 3.5, Color: focus.Alpha(0.32)}}
+	}))
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		path := smoothRectPath(snapRect(p, r), radius)
 		p.FillPath(&path, fill)
 		p.StrokePath(&path, 1, stroke)
-		if glow > 0 {
-			p.StrokePath(&path, 1, focus.Alpha(0.75*glow))
+		if focused() {
+			p.StrokePath(&path, 1, focus.Alpha(0.75))
 		}
+	})
+	ui.Effect(func() {
+		focused()
+		e.Repaint()
 	})
 	return e
 }
@@ -179,13 +212,13 @@ func smoothField(e ui.Element, col colors, radius float32, fill, stroke, focus u
 // smoothPanel fills e's surface with a continuous rounded rectangle on
 // platforms whose renderer rounds corners circularly; on macOS MyGo draws
 // it continuously already, and e keeps its background, border and clip.
-func smoothPanel(e ui.Element, col colors, radius float32, fill ui.Color, clip bool) ui.Element {
-	e.Radius(radius)
+func smoothPanel(e ui.Element, col colors, radius float32, fill s.Color, clip bool) ui.Element {
+	e = e.Style(s.Radius(radius))
 	if runtime.GOOS == "darwin" {
-		e.Background(fill)
+		e = e.Style(s.Background(fill))
 		e = raised(e, col)
 		if clip {
-			e.Clip()
+			e = e.Style(s.Overflow(s.Clip))
 		}
 		return e
 	}
@@ -196,6 +229,49 @@ func smoothPanel(e ui.Element, col colors, radius float32, fill ui.Color, clip b
 		if col.dark {
 			p.StrokePath(&path, 1, col.edge)
 		}
+	})
+	return e
+}
+
+// smoothPanelLive fills a panel that outlives rebuilds: the fill follows
+// the theme in effect at paint time, and a theme change repaints it.
+func smoothPanelLive(e ui.Element, c *ui.Context, colOf func() colors, radius float32, clip bool) ui.Element {
+	e = e.Style(s.Radius(radius))
+	if clip {
+		e = e.Style(s.Overflow(s.Clip))
+	}
+	e = e.Style(s.Shadow(func() []s.BoxShadow {
+		_ = c.Theme().Dark
+		return liftShadows(colOf())
+	}))
+	if runtime.GOOS == "darwin" {
+		e = e.Style(
+			s.Background(func() s.Color {
+				_ = c.Theme().Dark
+				return colOf().card
+			}),
+			s.Dynamic(func() s.Attr {
+				_ = c.Theme().Dark
+				col := colOf()
+				if col.dark {
+					return s.Of(s.BorderWidth(1), s.BorderColor(col.edge))
+				}
+				return s.BorderWidth(0)
+			}),
+		)
+		return e
+	}
+	e.Draw(func(p *ui.Painter, r ui.Rect) {
+		col := colOf()
+		path := smoothRectPath(snapRect(p, r), radius)
+		p.FillPath(&path, col.card)
+		if col.dark {
+			p.StrokePath(&path, 1, col.edge)
+		}
+	})
+	ui.Effect(func() {
+		_ = c.Theme().Dark
+		e.Repaint()
 	})
 	return e
 }

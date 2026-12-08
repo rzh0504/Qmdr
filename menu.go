@@ -4,6 +4,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -57,7 +58,7 @@ func (a *app) menuPage(label, accelerator, page string) *mygo.MenuItem {
 }
 
 func (a *app) openSettings() {
-	a.update(func() { a.view = viewSettings })
+	a.update(func() { a.setPage("settings") })
 }
 
 func (a *app) openURL(url string) {
@@ -73,22 +74,22 @@ func (a *app) openProjectPage() {
 }
 
 func (a *app) showAbout() {
-	a.update(func() { a.aboutOpen = true })
+	a.update(func() { a.aboutOpen.Set(true) })
 }
 
-func (a *app) aboutModal(c *ui.Context, col colors) {
-	a.modal(c, col, &a.aboutOpen, "关于 Qmdr", 400, func(close func()) {
-		ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
-			a.logoMark(c, col, 40)
-			ui.Column(c).Gap(3).Grow(1).MinWidth(0).Children(func() {
-				ui.Textf(c, "Qmdr %s", appVersion).FontSize(14).TextColor(col.text)
-				ui.Text(c, "QQ 音乐下载器").FontSize(12).TextColor(col.muted)
-				ui.Text(c, "GPL-3.0 · MyGo 原生 UI").FontSize(12).TextColor(col.faint)
+func (a *app) aboutModal() {
+	a.modal(a.aboutOpen, "关于 Qmdr", 400, func(col colors, close func()) {
+		ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+			a.logoMark(col, 40)
+			ui.Column().Style(s.Gap(3), s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Textf("Qmdr %s", appVersion).Style(s.FontSize(14), s.TextColor(col.text))
+				ui.Text("QQ 音乐下载器").Style(s.FontSize(12), s.TextColor(col.muted))
+				ui.Text("GPL-3.0 · MyGo 原生 UI").Style(s.FontSize(12), s.TextColor(col.faint))
 			})
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			secondaryButton(c, col, nil, "关闭", close)
-			primaryButton(c, col, iconExternal, "项目主页", func() {
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			secondaryButton(col, nil, "关闭", close)
+			primaryButton(col, iconExternal, "项目主页", func() {
 				close()
 				a.openProjectPage()
 			})

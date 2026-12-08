@@ -1,8 +1,7 @@
 package main
 
 import (
-	"time"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -37,118 +36,112 @@ const (
 	sidebarRailChip = float32(sidebarRailWidth-20-26) / 2
 )
 
-func (a *app) sidebar(c *ui.Context, col colors) {
-	bar := c.TitleBar()
-	// A host element in front of the column carries the width animation: it
-	// renders at the same tree spot every frame, so its animated value
-	// survives across frames and sizes the column that follows it.
-	host := ui.Box(c).Size(1, 1).Shrink(0)
-	target := float32(sidebarRailWidth)
-	if !a.sidebarCollapsed {
-		target = sidebarWidth
+func (a *app) sidebar(col colors) {
+	c := ui.Current()
+	bar := c.TitleBar().Get()
+	// The width is one animated value for the life of the window; the
+	// parts of the side follow it through bindings, so toggling glides
+	// without rebuilding anything.
+	width := func() float32 { return a.sidebarWidth.Get() }
+	rail := func() bool { return width() < sidebarSplit }
+	alpha := func() float32 { return min(max((width()-sidebarSplit)/sidebarFade, 0), 1) }
+	glide := func() float32 {
+		return min(max((sidebarWidth-width())/(sidebarWidth-sidebarRailWidth), 0), 1)
 	}
-	width := host.Animate("sidebar-width", target, 200*time.Millisecond)
-	rail := width < sidebarSplit
-	alpha := min(max((width-sidebarSplit)/sidebarFade, 0), 1)
-	glide := min(max((sidebarWidth-width)/(sidebarWidth-sidebarRailWidth), 0), 1)
 
-	side := ui.Column(c).Width(width).Shrink(0).FillHeight().Padding(0, 10, 10, 10)
+	side := ui.Column().Style(s.Width(width), s.NoShrink(true), s.Height(s.Fill), s.Padding(0, 10, 10, 10))
 
 	side.Children(func() {
-		top := ui.Row(c).Height(topBar).Shrink(0).AlignItems(ui.Center).
-			Padding(0, bar.Left+10, 0, 10).Gap(8).DragWindow()
-		if rail {
+		ui.Show(rail, func() {
 			// The rail's top slot is the expand button alone, centered on
 			// the nav icons' axis below.
-			top = top.Justify(ui.Center)
-		}
-		top.Children(func() {
-			if rail {
-				a.sidebarToggle(c, col, rail)
-				return
-			}
-			// 品牌徽标：颜色随主题（浅色深字、深色白字），随折叠渐隐。
-			ui.Icon(c, qmdrBadge).Size(41, 18).TextColor(col.text.Alpha(alpha))
-			ui.Spacer(c)
-			a.sidebarToggle(c, col, rail)
+			ui.Row().Style(s.Height(topBar), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).DragWindow().Children(func() {
+				a.sidebarToggle(col, true)
+			})
+		}, func() {
+			ui.Row().Style(s.Height(topBar), s.NoShrink(true), s.Align(s.Center), s.Padding(0, bar.Left+10, 0, 10), s.Gap(8)).DragWindow().Children(func() {
+				// 品牌徽标：颜色随主题（浅色深字、深色白字），随折叠渐隐。
+				ui.Icon(qmdrBadge).Style(s.Width(41), s.Height(18), s.TextColor(func() s.Color { return col.text.Alpha(alpha()) }))
+				ui.Spacer()
+				a.sidebarToggle(col, false)
+			})
 		})
 
-		ui.Column(c).Gap(2+4*glide).Children(func() {
+		ui.Column().Style(s.Gap(func() float32 { return 2 + 4*glide() })).Children(func() {
 			for _, item := range sidebarItems {
-				a.navItem(c, col, item.key, item.icon, item.label, alpha, glide)
+				a.navItem(col, item.key, item.icon, item.label, alpha, glide)
 			}
 		})
 
-		ui.Spacer(c)
+		ui.Spacer()
 
-		a.accountChip(c, col, alpha, glide)
+		a.accountChip(col, alpha, glide)
 	})
 }
 
 // sidebarToggle draws the collapse affordance: a 20px chevron in the title
 // bar, at its far corner when expanded and centered on the rail's icon axis
 // when collapsed.
-func (a *app) sidebarToggle(c *ui.Context, col colors, rail bool) {
+func (a *app) sidebarToggle(col colors, rail bool) {
 	icon, tip := iconChevronLeft, "收起侧栏"
 	if rail {
 		icon, tip = iconChevronRight, "展开侧栏"
 	}
-	btn := ui.ButtonBase(c).Size(32, 30).Radius(8).Justify(ui.Center).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(tip)
-	if btn.Hovered() {
-		btn.Background(col.cardHover)
-	}
-	if btn.Clicked() {
+	btn := ui.ButtonBase().Style(
+		s.Width(32), s.Height(30), s.Radius(8), s.Justify(s.Center), s.Align(s.Center), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(col.cardHover)),
+	).Label(tip)
+	btn.OnClick(func() {
 		a.toggleSidebar()
-	}
-	fg := col.muted
-	if btn.Hovered() {
-		fg = col.text
-	}
+	})
+	fg := hoverColor(btn, col.muted, col.text)
 	btn.Children(func() {
-		ui.Icon(c, icon).Size(20, 20).TextColor(fg)
+		ui.Icon(icon).Style(s.Width(20), s.Height(20), s.TextColor(fg))
 	})
 }
 
 // navItem renders one nav entry in both trees: the icon glides from the row's
 // left edge to the rail's center while the label fades out, so a collapse
 // reads as one continuous motion and the resting rail is centered.
-func (a *app) navItem(c *ui.Context, col colors, key string, icon *ui.SVG, label string, alpha, glide float32) {
+func (a *app) navItem(col colors, key string, icon *ui.SVG, label string, alpha, glide func() float32) {
 	active := a.pageKey() == key
-	pad := sidebarIconPad + (sidebarRailIcon-sidebarIconPad)*glide
-	height := 34 + 4*glide
-	row := ui.ButtonBase(c).FillWidth().Height(height).Padding(0, 9, 0, pad).Gap(12).
-		Radius(8).Justify(ui.Start).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Label(label)
+	pad := func() float32 { return sidebarIconPad + (sidebarRailIcon-sidebarIconPad)*glide() }
+	row := ui.ButtonBase().Style(
+		s.Width(s.Fill), s.Height(func() float32 { return 34 + 4*glide() }),
+		s.Padding(func() s.Edges { return s.Pad(0, 9, 0, pad()) }),
+		s.Gap(12), s.Radius(8), s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer),
+	).Label(label)
+	attrs := []s.Attr{s.Hover(s.Background(col.cardHover))}
 	if active {
-		row.Background(col.rowSelected)
-		row = chosen(row, col)
-	} else if row.Hovered() {
-		row.Background(col.cardHover)
+		attrs = append([]s.Attr{s.Background(col.rowSelected)}, append(chosenAttrs(col), attrs...)...)
 	}
-	if row.Clicked() {
+	row.Style(attrs...)
+	row.OnClick(func() {
 		a.setPage(key)
 		a.refresh()
-	}
+	})
 	fg := col.muted
 	if active {
 		fg = col.text
 	}
 	row.Children(func() {
-		ui.Box(c).Size(24, 24).Children(func() {
-			ui.Row(c).Fill().Center().Children(func() {
-				ui.Icon(c, icon).Size(20, 20).TextColor(fg)
+		ui.Box().Style(s.Width(24), s.Height(24)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(icon).Style(s.Width(20), s.Height(20), s.TextColor(fg))
 			})
-			if key == "downloads" && glide > 0.5 && a.sidebarBusy() {
-				ui.Box(c).Absolute().Top(0).Right(0).Size(6, 6).Radius(3).Background(col.accent)
+			if key == "downloads" {
+				ui.Show(func() bool { return glide() > 0.5 && a.sidebarBusy() }, func() {
+					ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Width(6), s.Height(6), s.Radius(3), s.Background(col.accent))
+				})
 			}
 		})
-		ui.Text(c, label).FontSize(14).FontWeight(400).TextColor(fg.Alpha(alpha)).
-			Grow(1).SingleLine().Ellipsis("…")
+		ui.Text(label).Style(s.FontSize(14), s.FontWeight(400), s.TextColor(func() s.Color { return fg.Alpha(alpha()) }), s.Grow(1), s.SingleLine(true), s.Ellipsis("…"))
 		if key == "downloads" {
-			_, _, _, _, active := a.queueCounts()
-			if count := active + len(a.queue.pending); count > 0 && alpha > 0 {
-				ui.Textf(c, "%d", count).FontSize(12).TextColor(col.muted.Alpha(alpha))
+			_, _, _, _, activeCount := a.queueCounts()
+			if count := activeCount + len(a.queue.pending); count > 0 {
+				ui.Show(func() bool { return alpha() > 0 }, func() {
+					ui.Textf("%d", count).Style(s.FontSize(12), s.TextColor(func() s.Color { return col.muted.Alpha(alpha()) }))
+				})
 			}
 		}
 	})
@@ -166,70 +159,77 @@ func (a *app) sidebarBusy() bool {
 func (a *app) toggleSidebar() {
 	a.sidebarCollapsed = !a.sidebarCollapsed
 	a.saveSettings()
+	if a.sidebarWidth != nil {
+		target := float32(sidebarWidth)
+		if a.sidebarCollapsed {
+			target = sidebarRailWidth
+		}
+		a.sidebarWidth.Set(target)
+	}
 	a.refresh()
 }
 
 // accountChip renders the account entry in both trees: the avatar glides to
 // the rail's center while the name, membership and chevron fade out. There
 // is no card fill in either state — only a hover tint for the click target.
-func (a *app) accountChip(c *ui.Context, col colors, alpha, glide float32) {
-	pad := sidebarChipPad + (sidebarRailChip-sidebarChipPad)*glide
-	chip := ui.ButtonBase(c).FillWidth().Height(50).Padding(0, 10*(1-glide), 0, pad).Gap(12).
-		Radius(8).Justify(ui.Start).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Label("账号设置")
-	if chip.Hovered() {
-		chip.Background(col.cardHover)
-	}
-	if chip.Clicked() {
-		a.view = viewSettings
+func (a *app) accountChip(col colors, alpha, glide func() float32) {
+	chip := ui.ButtonBase().Style(
+		s.Width(s.Fill), s.Height(50),
+		s.Padding(func() s.Edges {
+			pad := sidebarChipPad + (sidebarRailChip-sidebarChipPad)*glide()
+			return s.Pad(0, 10*(1-glide()), 0, pad)
+		}),
+		s.Gap(12), s.Radius(8), s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(col.cardHover)),
+	).Label("账号设置")
+	chip.OnClick(func() {
+		a.setPage("settings")
 		a.refresh()
-	}
+	})
 	chip.Children(func() {
-		a.avatar(c, col, 26)
-		if alpha > 0 {
-			ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
+		a.avatar(col, 26)
+		ui.Show(func() bool { return alpha() > 0 }, func() {
+			ui.Column().Style(s.Gap(1), s.Grow(1), s.MinWidth(0)).Children(func() {
 				name := a.login.userID
 				if a.login.nick != "" {
 					name = a.login.nick
 				}
-				ui.Text(c, name).FontSize(12).FontWeight(400).
-					TextColor(col.text.Alpha(alpha)).SingleLine().Ellipsis("…")
+				ui.Text(name).Style(s.FontSize(12), s.FontWeight(400), s.TextColor(func() s.Color { return col.text.Alpha(alpha()) }), s.SingleLine(true), s.Ellipsis("…"))
 				if a.login.loggedIn {
 					detail, fg := "已登录", col.muted
 					if label := a.vipLabel(); label != "" {
 						detail, fg = label, a.vipColor(col)
 					}
-					ui.Text(c, detail).FontSize(11).TextColor(fg.Alpha(alpha)).
-						SingleLine().Ellipsis("…")
+					ui.Text(detail).Style(s.FontSize(11), s.TextColor(func() s.Color { return fg.Alpha(alpha()) }), s.SingleLine(true), s.Ellipsis("…"))
 				}
 			})
-			ui.Icon(c, iconChevronRight).Size(13, 13).TextColor(col.faint.Alpha(alpha))
-		}
+			ui.Icon(iconChevronRight).Style(s.Width(13), s.Height(13), s.TextColor(func() s.Color { return col.faint.Alpha(alpha()) }))
+		})
 	})
 }
 
-func (a *app) logoMark(c *ui.Context, col colors, size float32) {
+func (a *app) logoMark(col colors, size float32) {
 	if a.brandIcon != nil {
-		ui.Image(c, a.brandIcon).Size(size, size)
+		ui.Image(a.brandIcon).Style(s.Width(size), s.Height(size))
 		return
 	}
-	ui.Box(c).Size(size, size).Radius(size * 0.26).Background(col.accent).
+	ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size*0.26), s.Background(col.accent)).
 		Children(func() {
-			ui.Row(c).Fill().Center().Children(func() {
-				ui.Icon(c, iconMusic).Size(size*0.5, size*0.5).TextColor(col.accentText)
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(iconMusic).Style(s.Width(size*0.5), s.Height(size*0.5), s.TextColor(col.accentText))
 			})
 		})
 }
 
-func (a *app) avatar(c *ui.Context, col colors, size float32) {
-	box := ui.Box(c).Size(size, size).Radius(size / 2).Background(col.chip).Clip()
+func (a *app) avatar(col colors, size float32) {
+	box := ui.Box().Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Background(col.chip), s.Overflow(s.Clip))
 	box.Children(func() {
 		if a.login.avatar != nil {
-			ui.Image(c, a.login.avatar).Size(size, size).Fit(ui.Cover)
+			ui.Image(a.login.avatar).Fit(ui.Cover).Style(s.Width(size), s.Height(size))
 			return
 		}
-		ui.Row(c).Fill().Center().Children(func() {
-			ui.Text(c, "Q").FontSize(float32(int(size*0.4 + 0.5))).FontWeight(600).TextColor(col.text)
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Text("Q").Style(s.FontSize(float32(int(size*0.4+0.5))), s.FontWeight(600), s.TextColor(col.text))
 		})
 	})
 }

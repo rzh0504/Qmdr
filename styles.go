@@ -1,6 +1,9 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 func b2f(v bool) float32 {
 	if v {
@@ -9,95 +12,120 @@ func b2f(v bool) float32 {
 	return 0
 }
 
-// lift raises a surface off the card with shadows alone.
-func lift(e ui.Element, col colors) ui.Element {
+// liftShadows raise a surface off the card with shadows alone.
+func liftShadows(col colors) []s.BoxShadow {
 	if col.dark {
-		return e.Shadow(0, 1, 1, 0, ui.RGBA(0, 0, 0, 0.20)).
-			Shadow(0, 2, 2, -1, ui.RGBA(0, 0, 0, 0.20)).
-			Shadow(0, 4, 6, -3, ui.RGBA(0, 0, 0, 0.24))
+		return []s.BoxShadow{
+			{Y: 1, Blur: 1, Color: s.RGBA(0, 0, 0, 0.20)},
+			{Y: 2, Blur: 2, Spread: -1, Color: s.RGBA(0, 0, 0, 0.20)},
+			{Y: 4, Blur: 6, Spread: -3, Color: s.RGBA(0, 0, 0, 0.24)},
+		}
 	}
-	return e.Shadow(0, 1, 2, 0, col.shadow).Shadow(0, 1, 6, 0, col.shadow2)
+	return []s.BoxShadow{
+		{Y: 1, Blur: 2, Color: col.shadow},
+		{Y: 1, Blur: 6, Color: col.shadow2},
+	}
 }
 
-// raised lifts a surface off the card, with a lit edge in the dark.
-func raised(e ui.Element, col colors) ui.Element {
-	e = lift(e, col)
-	if col.dark {
-		e = e.Border(1, col.edge)
-	}
-	return e
+// liftAttrs raise a surface off the card with shadows alone.
+func liftAttrs(col colors) []s.Attr {
+	return []s.Attr{s.Shadow(liftShadows(col))}
 }
 
-// chosen lifts a chosen row a hair: a tight ring and a soft hint of a
+// raisedAttrs lift a surface off the card, with a lit edge in the dark.
+func raisedAttrs(col colors) []s.Attr {
+	attrs := liftAttrs(col)
+	if col.dark {
+		attrs = append(attrs, s.BorderWidth(1), s.BorderColor(col.edge))
+	}
+	return attrs
+}
+
+// chosenAttrs lift a chosen row a hair: a tight ring and a soft hint of a
 // shadow, lighter than a card's. In the dark it rises as a pane does.
-func chosen(e ui.Element, col colors) ui.Element {
+func chosenAttrs(col colors) []s.Attr {
 	if col.dark {
-		return raised(e, col)
+		return raisedAttrs(col)
 	}
-	return e.Shadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.06)).
-		Shadow(0, 0.5, 2, 0, ui.RGBA(0, 0, 0, 0.05))
+	return []s.Attr{s.Shadow(
+		s.BoxShadow{Spread: 0.5, Color: s.RGBA(0, 0, 0, 0.06)},
+		s.BoxShadow{Y: 0.5, Blur: 2, Color: s.RGBA(0, 0, 0, 0.05)},
+	)}
+}
+
+func lift(e ui.Element, col colors) ui.Element {
+	return e.Style(liftAttrs(col)...)
+}
+
+func raised(e ui.Element, col colors) ui.Element {
+	return e.Style(raisedAttrs(col)...)
+}
+
+func chosen(e ui.Element, col colors) ui.Element {
+	return e.Style(chosenAttrs(col)...)
 }
 
 // face gives a control its face: a fill standing on a soft shadow, with no
 // outline in the light and a lit edge in the dark.
-func face(e ui.Element, col colors, bg ui.Color) ui.Element {
+func face(e ui.Element, col colors, bg s.Color) ui.Element {
+	e = e.Style(s.Background(bg))
 	if col.dark {
-		return raised(e.Background(bg), col)
+		return raised(e, col)
 	}
-	return e.Background(bg).
-		Shadow(0, 0.5, 1.5, 0, ui.RGBA(0, 0, 0, 0.13)).
-		Shadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.05))
+	return e.Style(s.Shadow(
+		s.BoxShadow{Y: 0.5, Blur: 1.5, Color: s.RGBA(0, 0, 0, 0.13)},
+		s.BoxShadow{Spread: 0.5, Color: s.RGBA(0, 0, 0, 0.05)},
+	))
 }
 
 // sheet is a list on the card's face: a soft group that rows sit on.
-func sheet(c *ui.Context, col colors, fn func()) ui.Element {
-	e := ui.Column(c).FillWidth().Padding(4).Gap(1)
+func sheet(col colors, fn func()) ui.Element {
+	e := ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(1))
 	smoothFlat(e, col, 12, col.chip)
 	return e.Children(fn)
 }
 
-func softCard(c *ui.Context, col colors, fn func()) ui.Element {
-	e := ui.Column(c).FillWidth().Padding(12, 14).Gap(8)
+func softCard(col colors, fn func()) ui.Element {
+	e := ui.Column().Style(s.Width(s.Fill), s.Padding(12, 14), s.Gap(8))
 	smoothFlat(e, col, 10, col.chip)
 	return e.Children(fn)
 }
 
 // loadingState fills the room left in its parent with a centered indicator.
-func loadingState(c *ui.Context, col colors, label string) ui.Element {
-	return ui.Column(c).Grow(1).MinHeight(0).FillWidth().Center().Children(func() {
-		ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c).Size(16, 16)
-			ui.Text(c, label).FontSize(12).TextColor(col.muted)
+func loadingState(col colors, label string) ui.Element {
+	return ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
+			ui.Spinner().Style(s.Width(16), s.Height(16))
+			ui.Text(label).Style(s.FontSize(12), s.TextColor(col.muted))
 		})
 	})
 }
 
-func groupTitle(c *ui.Context, col colors, title string) ui.Element {
-	return ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(col.muted).Padding(0, 4)
+func groupTitle(col colors, title string) ui.Element {
+	return ui.Text(title).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(col.muted), s.Padding(0, 4))
 }
 
-func sectionHeader(c *ui.Context, col colors, title string, trailing func()) ui.Element {
-	return ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(0, 4).Children(func() {
-		ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(col.muted).Grow(1)
+func sectionHeader(col colors, title string, trailing func()) ui.Element {
+	return ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
+		ui.Text(title).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(col.muted), s.Grow(1))
 		if trailing != nil {
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(trailing)
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(trailing)
 		}
 	})
 }
 
-func emptyState(c *ui.Context, col colors, icon *ui.SVG, title, subtitle string) ui.Element {
-	return ui.Column(c).FillWidth().Padding(36).Center().Gap(0).Children(func() {
-		ui.Box(c).Size(48, 48).Radius(13).Background(col.chip).Children(func() {
-			ui.Row(c).Fill().Center().Children(func() {
-				ui.Icon(c, icon).Size(22, 22).TextColor(col.faint)
+func emptyState(col colors, icon *ui.SVG, title, subtitle string) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill), s.Padding(36), s.Align(s.Center), s.Justify(s.Center), s.Gap(0)).Children(func() {
+		ui.Box().Style(s.Width(48), s.Height(48), s.Radius(13), s.Background(col.chip)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(icon).Style(s.Width(22), s.Height(22), s.TextColor(col.faint))
 			})
 		})
-		ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(col.text).Margin(14, 0, 0, 0)
-		ui.Text(c, subtitle).FontSize(12).TextColor(col.muted).MaxWidth(380).
-			TextAlign(ui.Center).LineHeight(1.45).Margin(5, 0, 0, 0)
+		ui.Text(title).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(col.text), s.Margin(14, 0, 0, 0))
+		ui.Text(subtitle).Style(s.FontSize(12), s.TextColor(col.muted), s.MaxWidth(380), s.TextAlign(s.Center), s.LineHeight(1.45), s.Margin(5, 0, 0, 0))
 	})
 }
 
-func divider(c *ui.Context, col colors) ui.Element {
-	return ui.Box(c).Height(1).FillWidth().Background(col.text.Alpha(0.07))
+func divider(col colors) ui.Element {
+	return ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(col.text.Alpha(0.07)))
 }

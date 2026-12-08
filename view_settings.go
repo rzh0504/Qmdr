@@ -4,101 +4,126 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/qqmusic"
 	"github.com/rzh0504/qmdr/internal/settings"
 )
 
-func (a *app) settingsView(c *ui.Context, col colors) {
-	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
-		form := ui.Column(c).FillWidth().MaxWidth(720).Gap(22)
-		form.Children(func() {
-			a.settingsGroup(c, col, "账号", func() {
-				a.accountSettings(c, col)
-			})
-			a.appearanceSettings(c, col)
-			a.settingsGroup(c, col, "下载", func() {
-				a.downloadSettings(c, col)
-			})
-			a.settingsGroup(c, col, "搜索", func() {
-				a.settingRow(c, col, "搜索页显示榜单信息", "未搜索时显示热歌榜、飙升榜、新歌榜；关闭后不请求榜单，热搜词仍会加载", true, func() {
-					toggle := toggleSwitch(c, col, &a.showExplore)
-					if toggle.Changed() {
-						a.saveSettings()
-						if a.showExplore {
-							a.ensureExplore()
-						}
-					}
+// settingsPageMount mounts the settings form: the groups whose fields the
+// user edits are made once so their inputs keep focus, and the parts that
+// follow the account or an update re-render on their own.
+func (a *app) settingsPageMount(c *ui.Context, col colors) {
+	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(12, 20, 20, 18), s.Gap(18)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+				form := ui.Column().Style(s.Width(s.Fill), s.MaxWidth(720), s.Gap(22))
+				form.Children(func() {
+					ui.Dynamic(func() {
+						_ = a.rev.Get()
+						col := a.buildColors(c)
+						a.settingsGroup(col, "账号", func() {
+							a.accountSettings(col)
+						})
+					})
+					a.appearanceSettings(col)
+					a.settingsGroup(col, "下载", func() {
+						a.downloadSettings(col)
+					})
+					a.settingsGroup(col, "搜索", func() {
+						a.settingRow(col, "搜索页显示榜单信息", "未搜索时显示热歌榜、飙升榜、新歌榜；关闭后不请求榜单，热搜词仍会加载", true, func() {
+							toggleSwitch(col, &a.showExplore, func() {
+								a.saveSettings()
+								if a.showExplore {
+									a.ensureExplore()
+								}
+							})
+						})
+					})
+					a.settingsGroup(col, "关于", func() {
+						a.aboutSettings(col)
+					})
 				})
-			})
-			a.settingsGroup(c, col, "关于", func() {
-				a.aboutSettings(c, col)
 			})
 		})
 	})
 }
 
-func (a *app) settingsGroup(c *ui.Context, col colors, title string, fn func()) {
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		groupTitle(c, col, title)
-		group := ui.Column(c).FillWidth().Padding(2, 16)
+func (a *app) settingsGroup(col colors, title string, fn func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		groupTitle(col, title)
+		group := ui.Column().Style(s.Width(s.Fill), s.Padding(2, 16))
 		smoothFlat(group, col, 12, col.chip)
 		group.Children(fn)
 	})
 }
 
-func (a *app) settingRow(c *ui.Context, col colors, label, detail string, first bool, control func()) {
+func (a *app) settingRow(col colors, label, detail string, first bool, control func()) {
 	if !first {
-		divider(c, col)
+		divider(col)
 	}
-	ui.Row(c).FillWidth().MinHeight(46).Padding(11, 0).Gap(16).
-		AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, label).FontSize(13).TextColor(col.text)
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(46), s.Padding(11, 0), s.Gap(16), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Text(label).Style(s.FontSize(13), s.TextColor(col.text))
 			if detail != "" {
-				ui.Text(c, detail).FontSize(12).TextColor(col.muted).LineHeight(1.35)
+				ui.Text(detail).Style(s.FontSize(12), s.TextColor(col.muted), s.LineHeight(1.35))
 			}
 		})
-		ui.Row(c).Shrink(0).Gap(8).AlignItems(ui.Center).Children(control)
+		ui.Row().Style(s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(control)
 	})
 }
 
-func (a *app) textField(c *ui.Context, col colors, value *string, placeholder string, width, height float32, onChange, onSubmit func()) ui.Element {
+func (a *app) textField(col colors, value *string, placeholder string, width, height float32, onChange, onSubmit func()) ui.Element {
+	sig := ui.NewSignal(*value)
+	return textFieldSignal(col, sig, placeholder, width, height, func() {
+		*value = sig.Peek()
+		if onChange != nil {
+			onChange()
+		}
+	}, onSubmit)
+}
+
+// textFieldSignal is the text field of a value kept in a signal: it
+// survives rebuilds of the page around it with its text and focus.
+// onChange runs on the user's edits only, not when the app writes the
+// signal.
+func textFieldSignal(col colors, value *ui.Signal[string], placeholder string, width, height float32, onChange, onSubmit func()) ui.Element {
 	// A zero width makes the field share its row with siblings instead of
 	// taking a fixed size.
 	var frame ui.Element
 	if width > 0 {
-		frame = ui.Row(c).Width(width).Height(height).Padding(0, 10).AlignItems(ui.Center)
+		frame = ui.Row().Style(s.Width(width), s.Height(height), s.Padding(0, 10), s.Align(s.Center))
 	} else {
-		frame = ui.Row(c).Grow(1).MinWidth(0).Height(height).Padding(0, 10).AlignItems(ui.Center)
+		frame = ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(height), s.Padding(0, 10), s.Align(s.Center))
 	}
-	var input ui.Element
+	var input *ui.TextInputElement
 	frame.Children(func() {
-		input = ui.TextInputBase(c, value).
+		input = ui.TextInputBase(value).
 			Placeholder(placeholder).
-			Label(placeholder).
-			FontSize(13).Grow(1).MinWidth(0).Height(height - 4).
-			FocusRing(false)
+			OnSubmit(func() {
+				if onSubmit != nil {
+					onSubmit()
+				}
+			}).
+			OnChange(func() {
+				if onChange != nil {
+					onChange()
+				}
+			})
+		input.Label(placeholder)
+		input.Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.Height(height-4))
+		input.FocusRing(false)
 	})
-	if input.Changed() && onChange != nil {
-		onChange()
-	}
-	if input.Submitted() && onSubmit != nil {
-		onSubmit()
-	}
-	glow := frame.Animate("focus", b2f(input.Focused()), 120*time.Millisecond)
-	smoothField(frame, col, 7, col.control, col.fieldStroke, col.accent, glow)
+	smoothField(frame, col, 7, col.control, col.fieldStroke, col.accent, func() bool { return input != nil && input.Focused() })
 	return frame
 }
 
-func (a *app) accountSettings(c *ui.Context, col colors) {
-	ui.Row(c).FillWidth().MinHeight(58).Padding(11, 0).Gap(10).
-		AlignItems(ui.Center).Children(func() {
-		a.avatar(c, col, 34)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+func (a *app) accountSettings(col colors) {
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(58), s.Padding(11, 0), s.Gap(10), s.Align(s.Center)).Children(func() {
+		a.avatar(col, 34)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			title := "未登录"
 			detail := "登录后可读取歌单并下载"
 			if a.login.loggedIn {
@@ -112,47 +137,46 @@ func (a *app) accountSettings(c *ui.Context, col colors) {
 					detail += " · 会员至 " + vip.Expiry
 				}
 			}
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(13).FontWeight(400).TextColor(col.text).
-					SingleLine().Ellipsis("…").MaxWidth(240)
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(title).Style(s.FontSize(13), s.FontWeight(400), s.TextColor(col.text), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(240))
 				if a.login.loggedIn {
 					if label := a.vipLabel(); label != "" {
-						vipBadge(c, col, a.vipColor(col), label)
+						vipBadge(col, a.vipColor(col), label)
 					}
 				}
-				ui.Spacer(c)
+				ui.Spacer()
 			})
-			ui.Text(c, detail).FontSize(12).TextColor(col.muted)
+			ui.Text(detail).Style(s.FontSize(12), s.TextColor(col.muted))
 		})
 		if a.login.loggedIn {
-			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(3).Background(col.green)
-				ui.Text(c, "已登录（"+a.login.loginType+"）").FontSize(12).TextColor(col.muted)
+			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(col.green))
+				ui.Text("已登录（"+a.login.loginType+"）").Style(s.FontSize(12), s.TextColor(col.muted))
 			})
 		}
 	})
 	if !a.login.loggedIn {
-		a.settingRow(c, col, "登录方式", "", false, func() {
-			primaryButton(c, col, iconLogin, "QQ 登录", func() {
+		a.settingRow(col, "登录方式", "", false, func() {
+			primaryButton(col, iconLogin, "QQ 登录", func() {
 				a.openQR("QQ")
 			})
-			secondaryButton(c, col, iconLogin, "微信登录", func() {
+			secondaryButton(col, iconLogin, "微信登录", func() {
 				a.openQR("微信")
 			})
 		})
 	}
-	a.settingRow(c, col, "本地凭证", "重新读取或导出保存的登录凭证", false, func() {
-		ghostButton(c, col, iconRefresh, "重新加载", func() {
+	a.settingRow(col, "本地凭证", "重新读取或导出保存的登录凭证", false, func() {
+		ghostButton(col, iconRefresh, "重新加载", func() {
 			a.reloadCredential()
 		})
-		ghostButton(c, col, iconExternal, "导出 JSON", func() {
+		ghostButton(col, iconExternal, "导出 JSON", func() {
 			a.exportCredential()
 		})
 	})
 	if a.login.loggedIn {
-		a.settingRow(c, col, "退出登录", "", false, func() {
-			ghostDangerButton(c, col, iconLogout, "退出登录", func() {
-				a.login.confirmLogout = true
+		a.settingRow(col, "退出登录", "", false, func() {
+			ghostDangerButton(col, iconLogout, "退出登录", func() {
+				a.login.confirmLogout.Set(true)
 				a.refresh()
 			})
 		})
@@ -160,17 +184,16 @@ func (a *app) accountSettings(c *ui.Context, col colors) {
 }
 
 // vipBadge is the small membership tag shown next to the account name.
-func vipBadge(c *ui.Context, col colors, fg ui.Color, label string) ui.Element {
-	badge := ui.Row(c).Height(18).Padding(0, 7).Radius(9).AlignItems(ui.Center)
-	badge.Background(fg.Alpha(0.12)).Border(1, fg.Alpha(0.30))
+func vipBadge(col colors, fg s.Color, label string) ui.Element {
+	badge := ui.Row().Style(s.Height(18), s.Padding(0, 7), s.Radius(9), s.Align(s.Center), s.Background(fg.Alpha(0.12)), s.BorderWidth(1), s.BorderColor(fg.Alpha(0.30)))
 	badge.Children(func() {
-		ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(fg).SingleLine()
+		ui.Text(label).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(fg), s.SingleLine(true))
 	})
 	return badge
 }
 
 // vipColor follows the official badge hues: gold for SVIP, green for 绿钻.
-func (a *app) vipColor(col colors) ui.Color {
+func (a *app) vipColor(col colors) s.Color {
 	if a.login.vip.SuperVIP {
 		return col.vipGold
 	}
@@ -192,18 +215,18 @@ func (a *app) vipLabel() string {
 	}
 }
 
-func (a *app) logoutModal(c *ui.Context, col colors) {
-	a.modal(c, col, &a.login.confirmLogout, "退出登录", 380, func(close func()) {
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, iconAlert).Size(20, 20).TextColor(col.gold)
-			ui.Column(c).Gap(4).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, "确定退出登录并清除本地凭据吗？").FontSize(14).TextColor(col.text).LineHeight(1.35)
-				ui.Text(c, "本地保存的登录凭证会被删除，之后需要重新扫码登录。").FontSize(12).TextColor(col.muted).LineHeight(1.35)
+func (a *app) logoutModal() {
+	a.modal(a.login.confirmLogout, "退出登录", 380, func(col colors, close func()) {
+		ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
+			ui.Icon(iconAlert).Style(s.Width(20), s.Height(20), s.TextColor(col.gold))
+			ui.Column().Style(s.Gap(4), s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Text("确定退出登录并清除本地凭据吗？").Style(s.FontSize(14), s.TextColor(col.text), s.LineHeight(1.35))
+				ui.Text("本地保存的登录凭证会被删除，之后需要重新扫码登录。").Style(s.FontSize(12), s.TextColor(col.muted), s.LineHeight(1.35))
 			})
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			secondaryButton(c, col, nil, "取消", close)
-			dangerButton(c, col, "退出登录", func() {
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			secondaryButton(col, nil, "取消", close)
+			dangerButton(col, "退出登录", func() {
 				close()
 				a.logout()
 			})
@@ -211,20 +234,20 @@ func (a *app) logoutModal(c *ui.Context, col colors) {
 	})
 }
 
-func (a *app) appearanceSettings(c *ui.Context, col colors) {
-	a.settingsGroup(c, col, "外观", func() {
-		a.settingRow(c, col, "主题", "", true, func() {
-			stringSegmented(c, col, &a.appearance,
+func (a *app) appearanceSettings(col colors) {
+	a.settingsGroup(col, "外观", func() {
+		a.settingRow(col, "主题", "", true, func() {
+			stringSegmented(col, &a.appearance,
 				[]string{"light", "dark", "system"},
 				[]string{"亮色", "暗色", "跟随系统"},
 				a.applyAppearance)
 		})
 	})
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		groupTitle(c, col, "背景")
-		ui.Row(c).Gap(12).Wrap().Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		groupTitle(col, "背景")
+		ui.Row().Style(s.Gap(12), s.Wrap(true)).Children(func() {
 			for _, w := range backgroundWashes {
-				a.backgroundTile(c, col, w)
+				a.backgroundTile(col, w)
 			}
 		})
 	})
@@ -232,113 +255,120 @@ func (a *app) appearanceSettings(c *ui.Context, col colors) {
 
 func (a *app) applyAppearance() {
 	a.saveSettings()
-	mygo.Theme.SetSource(themeSource(a.appearance))
+	if a.win != nil {
+		mygo.Theme.SetSource(themeSource(a.appearance))
+	}
+	// Apply the look before the re-render so every rebuilt region reads
+	// the new theme, not the one still in effect.
+	a.applyTheme(ui.Current())
 	a.syncWindowBackground()
+	a.bumpTheme()
 	a.refresh()
 }
 
-func (a *app) backgroundTile(c *ui.Context, col colors, w wash) {
+func (a *app) backgroundTile(col colors, w wash) {
 	selected := a.background == w.id
-	tile := ui.ButtonBase(c).Column().Width(104).Gap(8).AlignItems(ui.Stretch).
-		Cursor(ui.CursorPointer).Label(w.name)
-	if tile.Clicked() {
+	tile := ui.ButtonBase().Style(s.Direction(s.Vertical), s.Width(104), s.Gap(8), s.Align(s.Stretch), s.Cursor(s.CursorPointer)).Label(w.name)
+	tile.OnClick(func() {
 		a.background = w.id
 		a.saveSettings()
+		a.applyTheme(ui.Current())
 		a.syncWindowBackground()
+		a.bumpTheme()
 		a.refresh()
-	}
+	})
 	tile.Children(func() {
-		swatch := ui.Box(c).Size(104, 68)
+		swatch := ui.Box().Style(s.Width(104), s.Height(68))
 		base, glow := w.gradients(col.dark)
 		smoothGradientTile(swatch, col, 12, base, glow)
 		swatch.Children(func() {
-			ui.Box(c).Absolute().Top(12).Left(26).Right(8).Bottom(8).Radius(7).
-				Background(col.card)
-			ui.Box(c).Absolute().Top(20).Left(8).Width(12).Height(4).Radius(2).
-				Background(col.faint.Alpha(0.5))
+			ui.Box().Style(s.Position(s.Absolute), s.Top(12), s.Left(26), s.Right(8), s.Bottom(8), s.Radius(7), s.Background(col.card))
+			ui.Box().Style(s.Position(s.Absolute), s.Top(20), s.Left(8), s.Width(12), s.Height(4), s.Radius(2), s.Background(col.faint.Alpha(0.5)))
 			if selected {
-				ui.Box(c).Absolute().Top(6).Right(6).Size(18, 18).Radius(9).Center().
-					Background(col.accent).Children(func() {
-					ui.Icon(c, iconCheck).Size(10, 10).TextColor(col.accentText)
+				ui.Box().Style(s.Position(s.Absolute), s.Top(6), s.Right(6), s.Width(18), s.Height(18), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.Background(col.accent)).Children(func() {
+					ui.Icon(iconCheck).Style(s.Width(10), s.Height(10), s.TextColor(col.accentText))
 				})
 			}
 		})
-		label := ui.Text(c, w.name).FontSize(13).TextColor(col.muted).
-			TextAlign(ui.Center)
+		labelColor, weight := col.muted, s.Weight(400)
 		if selected {
-			label.TextColor(col.text).FontWeight(600)
+			labelColor, weight = col.text, s.Weight(600)
 		}
+		ui.Text(w.name).Style(s.FontSize(13), s.TextColor(labelColor), s.FontWeight(weight), s.TextAlign(s.Center))
 	})
 }
 
-func (a *app) downloadSettings(c *ui.Context, col colors) {
-	a.settingRow(c, col, "下载目录", "", true, func() {
-		a.textField(c, col, &a.downloadDir, "选择下载目录", 300, 30, a.scheduleSettingsSave, a.saveSettingsNow)
-		secondaryButton(c, col, iconFolder, "选择…", func() {
+func (a *app) downloadSettings(col colors) {
+	a.settingRow(col, "下载目录", "", true, func() {
+		textFieldSignal(col, a.downloadDirSig, "选择下载目录", 300, 30, func() {
+			a.downloadDir = a.downloadDirSig.Peek()
+			a.scheduleSettingsSave()
+		}, a.saveSettingsNow)
+		secondaryButton(col, iconFolder, "选择…", func() {
 			a.pickDir()
 		})
 	})
-	a.settingRow(c, col, "文件命名", "支持 {artist}、{album}、{title}，用 / 分目录", false, func() {
-		a.textField(c, col, &a.nameTemplate, settings.DefaultNameTemplate, 300, 30, a.scheduleSettingsSave, a.saveSettingsNow)
+	a.settingRow(col, "文件命名", "支持 {artist}、{album}、{title}，用 / 分目录", false, func() {
+		textFieldSignal(col, a.nameTemplateSig, settings.DefaultNameTemplate, 300, 30, func() {
+			a.nameTemplate = a.nameTemplateSig.Peek()
+			a.scheduleSettingsSave()
+		}, a.saveSettingsNow)
 	})
-	a.settingRow(c, col, "默认音质", "", false, func() {
-		selectControl(c, col, &a.quality, qualityOptions, 160, col.control, func() {
+	a.settingRow(col, "默认音质", "", false, func() {
+		selectControl(col, &a.quality, qualityOptions, 160, col.control, func() {
 			a.saveSettings()
 		})
 	})
-	a.settingRow(c, col, "封面尺寸", "", false, func() {
-		selectControl(c, col, &a.coverSize, coverSizeOptions, 100, col.control, func() {
+	a.settingRow(col, "封面尺寸", "", false, func() {
+		selectControl(col, &a.coverSize, coverSizeOptions, 100, col.control, func() {
 			a.saveSettings()
 		})
 	})
-	a.settingRow(c, col, "下载并发", "同时下载的歌曲数量", false, func() {
-		stepperControl(c, col, &a.concurrency, 1, 8, 1, func() {
+	a.settingRow(col, "下载并发", "同时下载的歌曲数量", false, func() {
+		stepperControl(col, &a.concurrency, 1, 8, 1, func() {
 			a.saveSettings()
 		})
 	})
-	a.settingRow(c, col, "覆盖已存在的文件", "关闭时，同名文件会自动跳过", false, func() {
-		toggle := toggleSwitch(c, col, &a.overwrite)
-		if toggle.Changed() {
-			a.saveSettings()
-		}
+	a.settingRow(col, "覆盖已存在的文件", "关闭时，同名文件会自动跳过", false, func() {
+		toggleSwitch(col, &a.overwrite, a.saveSettings)
 	})
-	a.settingRow(c, col, "歌词包含翻译", "歌曲有官方翻译时，在歌词中附加译文", false, func() {
-		toggle := toggleSwitch(c, col, &a.lyricsTrans)
-		if toggle.Changed() {
-			a.saveSettings()
-		}
+	a.settingRow(col, "歌词包含翻译", "歌曲有官方翻译时，在歌词中附加译文", false, func() {
+		toggleSwitch(col, &a.lyricsTrans, a.saveSettings)
 	})
-	a.settingRow(c, col, "下载历史保留", "超出保存天数的记录会自动清理，不会删除文件", false, func() {
-		selectControl(c, col, &a.historyKeep, historyKeepOptions, 120, col.control, func() {
+	a.settingRow(col, "下载历史保留", "超出保存天数的记录会自动清理，不会删除文件", false, func() {
+		selectControl(col, &a.historyKeep, historyKeepOptions, 120, col.control, func() {
 			a.saveSettings()
 			a.pruneHistoryNow()
 		})
 	})
-	a.settingRow(c, col, "任务日志", "导出最近 7 天的下载与错误日志", false, func() {
-		secondaryButton(c, col, iconExternal, "导出 txt", a.exportLogs)
+	a.settingRow(col, "任务日志", "导出最近 7 天的下载与错误日志", false, func() {
+		secondaryButton(col, iconExternal, "导出 txt", a.exportLogs)
 	})
 }
 
-func (a *app) aboutSettings(c *ui.Context, col colors) {
-	ui.Row(c).FillWidth().MinHeight(56).Padding(11, 0).AlignItems(ui.Center).Children(func() {
-		a.logoMark(c, col, 24)
-		ui.Column(c).Gap(2).Padding(0, 0, 0, 10).Children(func() {
-			ui.Text(c, "Qmdr").FontSize(13).FontWeight(400).TextColor(col.text)
-			ui.Textf(c, "版本 %s · GPL-3.0", appVersion).
-				FontSize(12).TextColor(col.muted)
+func (a *app) aboutSettings(col colors) {
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(56), s.Padding(11, 0), s.Align(s.Center)).Children(func() {
+		a.logoMark(col, 24)
+		ui.Column().Style(s.Gap(2), s.Padding(0, 0, 0, 10)).Children(func() {
+			ui.Text("Qmdr").Style(s.FontSize(13), s.FontWeight(400), s.TextColor(col.text))
+			ui.Textf("版本 %s · GPL-3.0", appVersion).
+				Style(s.FontSize(12), s.TextColor(col.muted))
 		})
-		ui.Spacer(c)
-		if a.updating {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c).Size(13, 13)
-				ui.Text(c, "检查中…").FontSize(12).TextColor(col.muted)
-			})
-			return
-		}
-		secondaryButton(c, col, iconUpdate, "检查更新", a.checkUpdates)
+		ui.Spacer()
+		ui.Dynamic(func() {
+			_ = a.rev.Get()
+			if a.updating {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Spinner().Style(s.Width(13), s.Height(13))
+					ui.Text("检查中…").Style(s.FontSize(12), s.TextColor(col.muted))
+				})
+				return
+			}
+			secondaryButton(col, iconUpdate, "检查更新", a.checkUpdates)
+		})
 	})
-	a.settingRow(c, col, "开源仓库", "github.com/rzh0504/Qmdr", false, func() {
-		secondaryButton(c, col, iconExternal, "打开", func() {
+	a.settingRow(col, "开源仓库", "github.com/rzh0504/Qmdr", false, func() {
+		secondaryButton(col, iconExternal, "打开", func() {
 			a.openProjectPage()
 		})
 	})
@@ -365,6 +395,7 @@ func (a *app) pickDir() {
 				return
 			}
 			a.downloadDir = paths[0]
+			a.downloadDirSig.Set(paths[0])
 			a.saveSettings()
 			a.appendLog("下载目录已更新："+a.downloadDir, "info")
 			a.toast = "下载目录已更新"
@@ -389,14 +420,14 @@ func (a *app) reloadCredential() {
 	a.playlists.refreshing = false
 	a.playlists.loadingSongs = false
 	a.playlists.owner = a.api.UserID()
-	a.playlists.musicIDOpen = false
-	a.playlists.musicIDInput = ""
+	a.playlists.musicIDOpen.Set(false)
+	a.playlists.musicIDInput.Set("")
 	a.playlists.musicIDErr = ""
 	a.playlists.err = ""
 	a.playlists.notice = ""
 	a.playlists.items = nil
 	a.playlists.selected = -1
-	a.playlists.songs = nil
+	a.setPlaylistSongs(nil)
 	a.resetSongSelection()
 	a.restorePlaylistCache()
 	a.resetUserProfile()

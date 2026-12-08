@@ -11,9 +11,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/tag"
 )
@@ -34,88 +34,187 @@ type tagSortPair struct {
 	key   string
 }
 
-func (a *app) tagStudioView(c *ui.Context, col colors) {
-	s := &a.tagStudio
-	if s.source == "" {
-		s.source = "history"
+type tagPanelPhase int
+
+const (
+	tagPanelLoading tagPanelPhase = iota
+	tagPanelEmpty
+	tagPanelError
+	tagPanelForm
+)
+
+type tagPanelKey struct {
+	phase tagPanelPhase
+	path  string
+	gen   int
+	dark  bool
+}
+
+// tagStudioPageMount mounts the page once per look: the editor's fields
+// and the filter are made here so typing survives the page's updates,
+// and the list and the editor's card re-render on their own.
+func (a *app) tagStudioPageMount(c *ui.Context, col colors) {
+	st := &a.tagStudio
+	if st.source == "" {
+		st.source = "history"
 	}
-	if s.sortBy == "" {
-		s.sortBy = tagSortNatural
+	if st.sortBy == "" {
+		st.sortBy = tagSortNatural
 	}
-	if s.source == "history" && !s.historyReady && !a.history.loading {
-		s.historyReady = true
-		a.rebuildTagHistory(false)
-		if s.selected < 0 && len(s.historyEntries) > 0 {
-			s.selected = 0
-			a.loadTagEntry(0, false)
-		}
-	}
-	if s.batchMode {
-		a.tagBatchView(c, col)
-		return
-	}
-	c.OnShortcut(ui.Cmd, ui.KeyS, a.saveTagStudio)
-	c.OnShortcut(ui.Alt, ui.KeyLeft, func() { a.tagStudioStep(-1) })
-	c.OnShortcut(ui.Alt, ui.KeyRight, func() { a.tagStudioStep(1) })
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Gap(16).Children(func() {
-		a.tagStudioSidebar(c, col)
-		a.tagStudioPanel(c, col)
+	a.ensureTagHistoryReady(c)
+	ui.Show(st.batchModeSig, func() {
+		a.tagBatchPageMount(c, col)
+	}, func() {
+		ui.Shortcut(ui.Cmd, ui.KeyS, a.saveTagStudio)
+		ui.Shortcut(ui.Alt, ui.KeyLeft, func() { a.tagStudioStep(-1) })
+		ui.Shortcut(ui.Alt, ui.KeyRight, func() { a.tagStudioStep(1) })
+		padColumn(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Gap(16)).Children(func() {
+				a.tagStudioSidebarStatic(c, col)
+				a.tagStudioPanelMount(c, col)
+			})
+		})
 	})
 }
 
-func (a *app) tagStudioSidebar(c *ui.Context, col colors) {
-	s := &a.tagStudio
-	ui.Column(c).Width(264).FillHeight().MinHeight(0).Gap(12).Children(func() {
-		ui.Row(c).Height(30).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
-			a.tagStudioSourceSwitch(c, col)
-			ui.Spacer(c)
-			if s.source == "history" {
-				iconButton(c, col, iconRefresh, "刷新下载历史", a.refreshTagHistory)
-			}
-		})
-		searchBox(c, col, &s.filter, "筛选标题、艺人或路径", nil, func() {
-			s.filter = ""
-			a.refresh()
-		})
-		ui.Row(c).FillWidth().Height(34).Gap(7).Padding(0, 11).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "排序").FontSize(12).TextColor(col.faint).Shrink(0)
-			selectControl(c, col, &s.sortBy, tagSortOptions, 120, col.control, a.refresh)
-		})
-		matched := a.matchedTagEntries()
-		listPanel(c, col, "tag-studio-"+s.source, func() {
-			if len(matched) == 0 {
-				if len(s.activeEntries()) == 0 {
-					if s.source == "files" {
-						ui.Column(c).FillWidth().AlignItems(ui.Center).
-							Padding(56, 0, 0, 0).Children(func() {
-							a.tagFolderInvite(c, col)
-						})
-					} else {
-						ui.Text(c, "暂无文件").FontSize(12).TextColor(col.faint).Padding(8, 10)
-					}
-				} else {
-					ui.Text(c, "没有匹配的文件").FontSize(12).TextColor(col.faint).Padding(8, 10)
+func (a *app) tagStudioSidebarStatic(c *ui.Context, col colors) {
+	st := &a.tagStudio
+	ui.Column().Style(style.Width(264), style.Height(style.Fill), style.MinHeight(0), style.Gap(12)).Children(func() {
+		ui.Dynamic(func() {
+			_ = a.rev.Get()
+			col := a.buildColors(c)
+			ui.Row().Style(style.Height(30), style.Width(style.Fill), style.Align(style.Center), style.Gap(4)).Children(func() {
+				a.tagStudioSourceSwitch(col)
+				ui.Spacer()
+				if st.source == "history" {
+					iconButton(col, iconRefresh, "刷新下载历史", a.refreshTagHistory)
 				}
-				return
-			}
-			for _, index := range matched {
-				a.tagEntryRow(c, col, index)
-			}
+			})
 		})
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			if len(matched) == len(s.activeEntries()) {
-				ui.Textf(c, "共 %d 个文件", len(matched)).FontSize(11).
-					TextColor(col.faint).Padding(0, 4)
-			} else {
-				ui.Textf(c, "匹配 %d / 共 %d 个文件", len(matched), len(s.activeEntries())).FontSize(11).
-					TextColor(col.faint).Padding(0, 4)
-			}
-			if s.source == "files" {
-				ui.Spacer(c)
-				ghostButton(c, col, iconFolder, "选择文件夹", a.pickTagFolder)
-			}
+		searchBox(col, st.filter, "筛选标题、艺人或路径", nil, func() {
+			st.filter.Set("")
+		})
+		ui.Row().Style(style.Width(style.Fill), style.Height(34), style.Gap(7), style.Padding(0, 11), style.Align(style.Center)).Children(func() {
+			ui.Text("排序").Style(style.FontSize(12), style.TextColor(col.faint), style.NoShrink(true))
+			selectControl(col, &st.sortBy, tagSortOptions, 120, col.control, a.refresh)
+		})
+		ui.Dynamic(func() {
+			_ = a.rev.Get()
+			_ = st.filter.Get()
+			col := a.buildColors(c)
+			matched := a.matchedTagEntries()
+			listPanel(col, st.listScroll, func() {
+				if len(matched) == 0 {
+					if len(st.activeEntries()) == 0 {
+						if st.source == "files" {
+							ui.Column().Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(56, 0, 0, 0)).Children(func() {
+								a.tagFolderInvite(col)
+							})
+						} else {
+							ui.Text("暂无文件").Style(style.FontSize(12), style.TextColor(col.faint), style.Padding(8, 10))
+						}
+					} else {
+						ui.Text("没有匹配的文件").Style(style.FontSize(12), style.TextColor(col.faint), style.Padding(8, 10))
+					}
+					return
+				}
+				for _, index := range matched {
+					a.tagEntryRow(col, index)
+				}
+			})
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+				if len(matched) == len(st.activeEntries()) {
+					ui.Textf("共 %d 个文件", len(matched)).Style(style.FontSize(11), style.TextColor(col.faint), style.Padding(0, 4))
+				} else {
+					ui.Textf("匹配 %d / 共 %d 个文件", len(matched), len(st.activeEntries())).Style(style.FontSize(11), style.TextColor(col.faint), style.Padding(0, 4))
+				}
+				if st.source == "files" {
+					ui.Spacer()
+					ghostButton(col, iconFolder, "选择文件夹", a.pickTagFolder)
+				}
+			})
 		})
 	})
+}
+
+// tagStudioPanelMount keeps the editor mounted across ordinary updates: it
+// is made anew only when the file it shows or the look changes, so its
+// fields keep their focus while the state around them changes.
+func (a *app) tagStudioPanelMount(c *ui.Context, col colors) {
+	ui.DynamicOn(func() tagPanelKey {
+		_ = a.rev.Get()
+		return tagPanelKey{
+			phase: a.tagPanelPhaseOf(c),
+			path:  a.tagStudio.loadedPath,
+			gen:   a.themeGen.Get(),
+			dark:  c.Theme().Dark,
+		}
+	}, func(key tagPanelKey) {
+		col := a.buildColors(c)
+		st := &a.tagStudio
+		switch key.phase {
+		case tagPanelLoading:
+			if st.source == "history" && !st.historyReady && a.history.loading {
+				loadingState(col, "正在加载下载历史…")
+			} else {
+				loadingState(col, "正在读取标签…")
+			}
+		case tagPanelEmpty:
+			if len(st.activeEntries()) > 0 {
+				emptyState(col, iconTag, "选择一个文件开始编辑",
+					"从左侧列表选择文件，或打开本地的 MP3 / FLAC 文件。")
+			} else {
+				a.tagStudioEmptyState(col)
+			}
+		case tagPanelError:
+			if entry := st.activeEntry(st.selected); entry != nil {
+				a.tagStudioReadError(col, entry)
+			}
+		case tagPanelForm:
+			a.tagStudioFormMount(c, col)
+		}
+	})
+}
+
+// ensureTagHistoryReady fills the list from the download history once it
+// has loaded, however long after the page was opened.
+func (a *app) ensureTagHistoryReady(c *ui.Context) {
+	st := &a.tagStudio
+	if st.source == "history" && !st.historyReady && !a.history.loading {
+		st.historyReady = true
+		a.rebuildTagHistory(false)
+		if st.selected < 0 && len(st.historyEntries) > 0 {
+			st.selected = 0
+			// Show the loading state right away unless the entry is already
+			// in the editor; the entry itself loads once the render is
+			// done, since filling the form's signals is not a render's job.
+			first := st.historyEntries[0]
+			if !(first.loaded && samePath(st.loadedPath, first.path)) {
+				st.loading = true
+			}
+			c.Post(func() { a.loadTagEntry(0, true) })
+		}
+	}
+}
+
+func (a *app) tagPanelPhaseOf(c *ui.Context) tagPanelPhase {
+	st := &a.tagStudio
+	a.ensureTagHistoryReady(c)
+	if st.source == "history" && !st.historyReady && a.history.loading {
+		return tagPanelLoading
+	}
+	entries := st.activeEntries()
+	if len(entries) == 0 || st.selected < 0 || st.selected >= len(entries) {
+		return tagPanelEmpty
+	}
+	entry := &entries[st.selected]
+	if st.loading && st.loadedPath == "" {
+		return tagPanelLoading
+	}
+	if entry.err != "" && !entry.loaded {
+		return tagPanelError
+	}
+	return tagPanelForm
 }
 
 // matchedTagEntries returns the indices of the active entries that pass the
@@ -125,7 +224,7 @@ func (a *app) matchedTagEntries() []int {
 	s := &a.tagStudio
 	entries := s.activeEntries()
 	var indices []int
-	if strings.TrimSpace(s.filter) == "" {
+	if strings.TrimSpace(s.filter.Peek()) == "" {
 		indices = make([]int, len(entries))
 		for i := range indices {
 			indices[i] = i
@@ -175,18 +274,22 @@ func (a *app) sortedTagIndices(indices []int) []int {
 // tagStudioSourceSwitch changes sources through a request so a dirty draft
 // is not dropped without confirmation. The highlight is a thumb painted in
 // the track's Draw phase (under the labels) that eases to the active segment.
-func (a *app) tagStudioSourceSwitch(c *ui.Context, col colors) {
+func (a *app) tagStudioSourceSwitch(col colors) {
 	s := &a.tagStudio
 	segW := float32(78)
-	track := ui.Row(c).Height(30).Padding(2).Radius(8).AlignItems(ui.Center).Shrink(0)
-	pos := track.Animate("source", b2f(s.source == "files"), 160*time.Millisecond)
+	track := ui.Row().Style(style.Height(30), style.Padding(2), style.Radius(8), style.Align(style.Center), style.NoShrink(true))
 	track.Draw(func(p *ui.Painter, r ui.Rect) {
+		pos := a.tagStudio.sourceAnim.Peek()
 		chip := smoothRectPath(snapRect(p, r), 8)
 		p.FillPath(&chip, col.chip)
 		thumb := smoothRectPath(snapRect(p, ui.Rect{
 			X: r.X + 2 + pos*segW, Y: r.Y + 2, W: segW, H: 26,
 		}), 6)
 		p.FillPath(&thumb, col.segThumb)
+	})
+	ui.Effect(func() {
+		s.sourceAnim.Get()
+		track.Repaint()
 	})
 	track.Children(func() {
 		for _, option := range []struct {
@@ -198,65 +301,62 @@ func (a *app) tagStudioSourceSwitch(c *ui.Context, col colors) {
 		} {
 			option := option
 			active := s.source == option.key
-			seg := ui.ButtonBase(c).Width(segW).Height(26).Radius(6).Center().
-				Cursor(ui.CursorPointer).Label(option.label)
-			if seg.Clicked() {
+			seg := ui.ButtonBase().Style(style.Width(segW), style.Height(26), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(option.label)
+			seg.OnClick(func() {
 				a.requestTagSource(option.key)
-			}
+			})
 			fg := col.muted
 			if active {
 				fg = col.text
 			}
 			seg.Children(func() {
-				ui.Text(c, option.label).FontSize(12).TextColor(fg).SingleLine()
+				ui.Text(option.label).Style(style.FontSize(12), style.TextColor(fg), style.SingleLine(true))
 			})
 		}
 	})
 }
 
-func (a *app) tagEntryRow(c *ui.Context, col colors, index int) {
+func (a *app) tagEntryRow(col colors, index int) {
 	s := &a.tagStudio
 	entry := &s.activeEntries()[index]
 	selected := index == s.selected
-	row := ui.ButtonBase(c).FillWidth().Height(54).Padding(6, 8).Gap(9).Radius(8).
-		AlignItems(ui.Center).Label(entry.displayTitle())
+	row := ui.ButtonBase().Style(style.Width(style.Fill), style.Height(54), style.Padding(6, 8), style.Gap(9), style.Radius(8), style.Align(style.Center)).Label(entry.displayTitle())
 	if selected {
-		row.Background(col.rowSelected)
-		row = chosen(row, col)
-	} else if row.Hovered() {
-		row.Background(col.sheetHover)
+		row.Style(append([]style.Attr{style.Background(col.rowSelected)}, chosenAttrs(col)...)...)
+	} else {
+		row.Style(style.Hover(style.Background(col.sheetHover)))
 	}
-	if row.Clicked() && index != s.selected {
+	row.OnClick(func() {
+		if index == a.tagStudio.selected {
+			return
+		}
 		index := index
 		a.requestTagStudioAction(func() { a.loadTagEntry(index, false) })
-	}
+	})
 	row.Children(func() {
 		switch {
 		case entry.cover != nil:
 			// The entry is loaded: show the cover embedded in the file, the
 			// same art the editor panel shows.
-			thumb := ui.Box(c).Size(34, 34).Radius(4).Background(col.cardAlt).
-				Border(1, col.border).Clip()
+			thumb := ui.Box().Style(style.Width(34), style.Height(34), style.Radius(4), style.Background(col.cardAlt), style.BorderWidth(1), style.BorderColor(col.border), style.Overflow(style.Clip))
 			thumb.Children(func() {
-				ui.Image(c, entry.cover).Size(34, 34).Fit(ui.Cover)
+				ui.Image(entry.cover).Fit(ui.Cover).Style(style.Width(34), style.Height(34))
 			})
 		case entry.albumMID != "":
-			a.cover(c, col, entry.albumMID, 34)
+			a.cover(col, entry.albumMID, 34)
 		default:
-			box := ui.Box(c).Size(34, 34).Radius(4).Background(col.cardAlt).
-				Border(1, col.border).Clip()
+			box := ui.Box().Style(style.Width(34), style.Height(34), style.Radius(4), style.Background(col.cardAlt), style.BorderWidth(1), style.BorderColor(col.border), style.Overflow(style.Clip))
 			box.Children(func() {
-				ui.Row(c).Fill().Center().Children(func() {
-					ui.Icon(c, iconMusic).Size(15, 15).TextColor(col.muted)
+				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Icon(iconMusic).Style(style.Width(15), style.Height(15), style.TextColor(col.muted))
 				})
 			})
 		}
-		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, entry.displayTitle()).FontSize(13).TextColor(col.text).
-					SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Text(entry.displayTitle()).Style(style.FontSize(13), style.TextColor(col.text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 				if selected && s.dirty {
-					ui.Box(c).Size(6, 6).Radius(3).Background(col.accent).Shrink(0)
+					ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(col.accent), style.NoShrink(true))
 				}
 			})
 			detail := entry.displayArtist()
@@ -269,47 +369,16 @@ func (a *app) tagEntryRow(c *ui.Context, col colors, index int) {
 			if detail == "" {
 				detail = filepath.Dir(entry.path)
 			}
-			ui.Text(c, detail).FontSize(11).TextColor(col.muted).
-				SingleLine().Ellipsis("…")
+			ui.Text(detail).Style(style.FontSize(11), style.TextColor(col.muted), style.SingleLine(true), style.Ellipsis("…"))
 		})
 		if entry.missing {
-			ui.Box(c).Size(6, 6).Radius(3).Background(col.red).Shrink(0)
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(col.red), style.NoShrink(true))
 		}
-		ui.Text(c, entry.formatLabel()).FontSize(10).TextColor(col.faint).Shrink(0)
+		ui.Text(entry.formatLabel()).Style(style.FontSize(10), style.TextColor(col.faint), style.NoShrink(true))
 	})
 }
 
-func (a *app) tagStudioPanel(c *ui.Context, col colors) {
-	s := &a.tagStudio
-	ui.Column(c).Grow(1).MinWidth(0).FillHeight().MinHeight(0).Children(func() {
-		if s.source == "history" && !s.historyReady && a.history.loading {
-			loadingState(c, col, "正在加载下载历史…")
-			return
-		}
-		entries := s.activeEntries()
-		if len(entries) == 0 {
-			a.tagStudioEmptyState(c, col)
-			return
-		}
-		if s.selected < 0 || s.selected >= len(entries) {
-			emptyState(c, col, iconTag, "选择一个文件开始编辑",
-				"从左侧列表选择文件，或打开本地的 MP3 / FLAC 文件。")
-			return
-		}
-		if s.loading && s.loadedPath == "" {
-			loadingState(c, col, "正在读取标签…")
-			return
-		}
-		entry := &entries[s.selected]
-		if entry.err != "" && !entry.loaded {
-			a.tagStudioReadError(c, col, entry)
-			return
-		}
-		a.tagStudioForm(c, col, entry)
-	})
-}
-
-func (a *app) tagStudioEmptyState(c *ui.Context, col colors) {
+func (a *app) tagStudioEmptyState(col colors) {
 	s := &a.tagStudio
 	title, hint := "下载历史为空", "下载过的歌曲会出现在这里。"
 	if s.source == "files" {
@@ -317,40 +386,39 @@ func (a *app) tagStudioEmptyState(c *ui.Context, col colors) {
 	} else if a.history.err != "" {
 		title, hint = "下载历史不可用", a.history.err
 	}
-	ui.Column(c).Fill().Center().Children(func() {
-		ui.Column(c).Width(420).Children(func() {
-			emptyState(c, col, iconTag, title, hint)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Column().Style(style.Width(420)).Children(func() {
+			emptyState(col, iconTag, title, hint)
 			if s.source == "history" {
-				ui.Row(c).Gap(8).Justify(ui.Center).Children(func() {
-					secondaryButton(c, col, iconRefresh, "重新加载", a.retryTagHistory)
+				ui.Row().Style(style.Gap(8), style.Justify(style.Center)).Children(func() {
+					secondaryButton(col, iconRefresh, "重新加载", a.retryTagHistory)
 				})
 			}
 		})
 	})
 }
 
-func (a *app) tagStudioReadError(c *ui.Context, col colors, entry *tagEntry) {
+func (a *app) tagStudioReadError(col colors, entry *tagEntry) {
 	message := entry.err
 	if entry.missing {
 		message = "文件不存在或已被移动"
 	}
-	softCard(c, col, func() {
-		ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconAlert).Size(15, 15).TextColor(col.red)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, "无法读取标签："+message).FontSize(12).TextColor(col.red).MaxLines(3)
-				ui.Text(c, entry.path).FontSize(11).TextColor(col.muted).
-					SingleLine().Ellipsis("…").Tooltip(entry.path)
+	softCard(col, func() {
+		ui.Row().Style(style.Gap(9), style.Align(style.Center)).Children(func() {
+			ui.Icon(iconAlert).Style(style.Width(15), style.Height(15), style.TextColor(col.red))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+				ui.Text("无法读取标签："+message).Style(style.FontSize(12), style.TextColor(col.red), style.MaxLines(3))
+				ui.Text(entry.path).Style(style.FontSize(11), style.TextColor(col.muted), style.SingleLine(true), style.Ellipsis("…")).Tooltip(entry.path)
 				if entry.missing && a.tagStudio.source == "history" {
-					ui.Text(c, "可在下载历史中删除这条记录。").FontSize(11).TextColor(col.faint)
+					ui.Text("可在下载历史中删除这条记录。").Style(style.FontSize(11), style.TextColor(col.faint))
 				}
 			})
-			secondaryButton(c, col, iconRefresh, "重试", func() {
+			secondaryButton(col, iconRefresh, "重试", func() {
 				a.loadTagEntry(a.tagStudio.selected, true)
 			})
 			if a.tagStudio.source == "files" {
 				index := a.tagStudio.selected
-				secondaryButton(c, col, iconTrash, "从列表移除", func() {
+				secondaryButton(col, iconTrash, "从列表移除", func() {
 					a.removeTagFile(index)
 				})
 			}
@@ -360,7 +428,7 @@ func (a *app) tagStudioReadError(c *ui.Context, col colors, entry *tagEntry) {
 
 func (a *app) tagEntryMatches(index int) bool {
 	s := &a.tagStudio
-	query := strings.ToLower(strings.TrimSpace(s.filter))
+	query := strings.ToLower(strings.TrimSpace(s.filter.Peek()))
 	if query == "" {
 		return true
 	}
@@ -422,20 +490,15 @@ func (a *app) pickTagFolder() {
 }
 
 // tagFolderInvite is the empty local folder list's centered call to action.
-func (a *app) tagFolderInvite(c *ui.Context, col colors) {
-	invite := ui.ButtonBase(c).Column().Width(200).Height(92).Radius(10).
-		Background(col.cardAlt).Border(1, col.border).
-		Justify(ui.Center).AlignItems(ui.Center).Gap(8).
-		Cursor(ui.CursorPointer).Label("选择本地文件夹")
-	if invite.Hovered() {
-		invite.Border(1, col.accent)
-	}
-	if invite.Clicked() {
+func (a *app) tagFolderInvite(col colors) {
+	invite := ui.ButtonBase().Style(style.Direction(style.Vertical), style.Width(200), style.Height(92), style.Radius(10), style.Background(col.cardAlt), style.BorderWidth(1), style.BorderColor(col.border), style.Justify(style.Center), style.Align(style.Center), style.Gap(8), style.Cursor(style.CursorPointer)).Label("选择本地文件夹")
+	invite.Style(style.Hover(style.BorderColor(col.accent)))
+	invite.OnClick(func() {
 		a.pickTagFolder()
-	}
+	})
 	invite.Children(func() {
-		ui.Icon(c, iconFolder).Size(26, 26).TextColor(col.muted)
-		ui.Text(c, "选择本地文件夹").FontSize(12).TextColor(col.muted)
+		ui.Icon(iconFolder).Style(style.Width(26), style.Height(26), style.TextColor(col.muted))
+		ui.Text("选择本地文件夹").Style(style.FontSize(12), style.TextColor(col.muted))
 	})
 }
 
@@ -464,6 +527,9 @@ func (a *app) addTagFiles(paths []string) {
 	a.toast = fmt.Sprintf("已添加 %d 个本地文件", added)
 	target := first
 	a.requestTagStudioAction(func() {
+		if s.sourceAnim != nil {
+			s.sourceAnim.Set(1)
+		}
 		s.source = "files"
 		index := a.tagFileIndex(target)
 		if index < 0 {

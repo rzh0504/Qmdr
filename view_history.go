@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/format"
 	"github.com/rzh0504/qmdr/internal/history"
@@ -237,26 +238,25 @@ func (a *app) confirmClearHistory() {
 	if a.history.store == nil || a.history.count == 0 {
 		return
 	}
-	a.history.confirmClear = true
+	a.history.confirmClear.Set(true)
 	a.refresh()
 }
 
-func (a *app) clearHistoryModal(c *ui.Context, col colors) {
-	a.modal(c, col, &a.history.confirmClear, "清空下载历史", 380, func(close func()) {
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, iconAlert).Size(20, 20).TextColor(col.gold)
-			ui.Column(c).Gap(4).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, "确定清空所有下载历史吗？").FontSize(14).TextColor(col.text).LineHeight(1.35)
-				ui.Text(c, "只删除记录，不会删除已下载的文件。").FontSize(12).TextColor(col.muted).LineHeight(1.35)
+func (a *app) clearHistoryModal() {
+	a.modal(a.history.confirmClear, "清空下载历史", 380, func(col colors, close func()) {
+		ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
+			ui.Icon(iconAlert).Style(style.Width(20), style.Height(20), style.TextColor(col.gold))
+			ui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Text("确定清空所有下载历史吗？").Style(style.FontSize(14), style.TextColor(col.text), style.LineHeight(1.35))
+				ui.Text("只删除记录，不会删除已下载的文件。").Style(style.FontSize(12), style.TextColor(col.muted), style.LineHeight(1.35))
 				if a.tagStudio.dirty && a.tagStudio.source == "history" {
-					ui.Text(c, "Tag Studio 中未保存的标签修改也会被丢弃。").FontSize(12).
-						TextColor(col.gold).LineHeight(1.35)
+					ui.Text("Tag Studio 中未保存的标签修改也会被丢弃。").Style(style.FontSize(12), style.TextColor(col.gold), style.LineHeight(1.35))
 				}
 			})
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			secondaryButton(c, col, nil, "取消", close)
-			dangerButton(c, col, "清空", func() {
+		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+			secondaryButton(col, nil, "取消", close)
+			dangerButton(col, "清空", func() {
 				close()
 				a.clearHistory()
 			})
@@ -293,33 +293,32 @@ func (a *app) clearHistory() {
 	})
 }
 
-func (a *app) historyView(c *ui.Context, col colors) {
+func (a *app) historyView(col colors) {
 	if a.history.loading && a.history.store == nil {
-		loadingState(c, col, "正在加载下载历史…")
+		loadingState(col, "正在加载下载历史…")
 		return
 	}
 	if a.history.err != "" && len(a.history.items) == 0 {
-		softCard(c, col, func() {
-			ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconAlert).Size(15, 15).TextColor(col.red)
-				ui.Text(c, "下载历史不可用："+a.history.err).FontSize(12).TextColor(col.red).
-					Grow(1).MaxLines(3)
-				secondaryButton(c, col, iconRefresh, "重试", a.retryHistory)
+		softCard(col, func() {
+			ui.Row().Style(style.Gap(9), style.Align(style.Center)).Children(func() {
+				ui.Icon(iconAlert).Style(style.Width(15), style.Height(15), style.TextColor(col.red))
+				ui.Text("下载历史不可用："+a.history.err).Style(style.FontSize(12), style.TextColor(col.red), style.Grow(1), style.MaxLines(3))
+				secondaryButton(col, iconRefresh, "重试", a.retryHistory)
 			})
 		})
 		return
 	}
 	if len(a.history.items) == 0 {
-		emptyState(c, col, iconClock, "还没有下载记录", "完成下载后，歌曲和文件信息会记录在这里。")
+		emptyState(col, iconClock, "还没有下载记录", "完成下载后，歌曲和文件信息会记录在这里。")
 		return
 	}
 
-	ui.Column(c).Gap(10).Children(func() {
+	ui.Column().Style(style.Gap(10)).Children(func() {
 		if a.history.err != "" {
-			ui.Row(c).Gap(9).AlignItems(ui.Center).Padding(0, 4).Children(func() {
-				ui.Icon(c, iconAlert).Size(14, 14).TextColor(col.red)
-				ui.Text(c, a.history.err).FontSize(11).TextColor(col.red).Grow(1).MaxLines(2)
-				secondaryButton(c, col, iconRefresh, "重试", a.retryHistory)
+			ui.Row().Style(style.Gap(9), style.Align(style.Center), style.Padding(0, 4)).Children(func() {
+				ui.Icon(iconAlert).Style(style.Width(14), style.Height(14), style.TextColor(col.red))
+				ui.Text(a.history.err).Style(style.FontSize(11), style.TextColor(col.red), style.Grow(1), style.MaxLines(2))
+				secondaryButton(col, iconRefresh, "重试", a.retryHistory)
 			})
 		}
 
@@ -327,134 +326,89 @@ func (a *app) historyView(c *ui.Context, col colors) {
 		if sizeText == "" {
 			sizeText = "0 B"
 		}
-		ui.Row(c).FillWidth().Height(30).AlignItems(ui.Center).Padding(0, 4).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(30), style.Align(style.Center), style.Padding(0, 4)).Children(func() {
 			if a.history.selecting {
-				ui.Textf(c, "已选 %d / %d 条", a.historySelectedCount(), len(a.history.items)).
-					FontSize(12).TextColor(col.accent).Grow(1)
+				ui.Textf("已选 %d / %d 条", a.historySelectedCount(), len(a.history.items)).
+					Style(style.FontSize(12), style.TextColor(col.accent), style.Grow(1))
 				return
 			}
-			ui.Textf(c, "共 %d 条记录 · 合计 %s", a.history.count, sizeText).FontSize(12).
-				TextColor(col.muted).Grow(1)
-			ghostDangerButton(c, col, iconTrash, "清空历史", a.confirmClearHistory)
+			ui.Textf("共 %d 条记录 · 合计 %s", a.history.count, sizeText).Style(style.FontSize(12), style.TextColor(col.muted), style.Grow(1))
+			ghostDangerButton(col, iconTrash, "清空历史", a.confirmClearHistory)
 		})
 
-		sheet(c, col, func() {
+		sheet(col, func() {
 			for i, record := range a.history.items {
-				a.historyRow(c, col, i, record)
+				a.historyRow(col, i, record)
 			}
 		})
 
 		if a.history.count > len(a.history.items) {
-			ui.Textf(c, "仅显示最近 %d 条记录", historyPageSize).FontSize(11).
-				TextColor(col.faint).Padding(0, 4)
+			ui.Textf("仅显示最近 %d 条记录", historyPageSize).Style(style.FontSize(11), style.TextColor(col.faint), style.Padding(0, 4))
 		}
 	})
 }
 
-func (a *app) historyRow(c *ui.Context, col colors, index int, record history.Record) {
+func (a *app) historyRow(col colors, index int, record history.Record) {
 	s := &a.history
 	selected := s.selecting && s.selectedIDs[record.ID]
-	row := ui.Row(c).Gap(10).Padding(7, 10).Height(52).Radius(8).AlignItems(ui.Center)
+	attrs := []style.Attr{style.Gap(10), style.Padding(7, 10), style.Height(52), style.Radius(8), style.Align(style.Center)}
+	hover := append([]style.Attr{style.Background(col.rowSelected)}, chosenAttrs(col)...)
 	switch {
 	case s.selecting && selected:
 		fill := col.accent.Alpha(0.06)
 		if col.dark {
 			fill = col.accent.Alpha(0.12)
 		}
-		row.Background(fill).Cursor(ui.CursorPointer)
+		attrs = append(attrs, style.Background(fill), style.Cursor(style.CursorPointer))
 	case s.selecting:
-		row.Cursor(ui.CursorPointer)
-		if row.Hovered() {
-			row.Background(col.rowSelected)
-			row = chosen(row, col)
-		}
-	case row.Hovered():
-		row.Background(col.rowSelected)
-		row = chosen(row, col)
+		attrs = append(attrs, style.Cursor(style.CursorPointer), style.Hover(hover...))
+	default:
+		attrs = append(attrs, style.Hover(hover...))
 	}
+	row := ui.Row().Style(attrs...)
 	if !s.selecting {
-		a.trackHistoryPress(row, record, func() { a.beginHistorySelectionWith(record) })
+		row.OnLongPress(func() {
+			s.suppressClick = true
+			a.beginHistorySelectionWith(record)
+		})
 	}
-	if s.selecting && row.Clicked() {
-		if s.suppressClick && s.pressID == record.ID {
-			s.suppressClick = false
-			s.pressID = 0
-		} else {
-			s.suppressClick = false
-			s.pressID = 0
-			a.toggleHistorySelection(record)
-		}
-	}
-	row.Children(func() {
-		ui.Row(c).Width(24).Center().Children(func() {
-			if s.selecting {
-				songSelectionMark(c, col, selected)
+	if s.selecting {
+		row.OnClick(func() {
+			if s.suppressClick {
+				s.suppressClick = false
 				return
 			}
-			ui.Textf(c, "%02d", index+1).FontSize(11).TextColor(col.faint).SingleLine()
+			a.toggleHistorySelection(record)
 		})
-		a.cover(c, col, record.AlbumMID, 34)
-		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, record.Title).FontSize(13).TextColor(col.text).SingleLine()
+	}
+	row.Children(func() {
+		ui.Row().Style(style.Width(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			if s.selecting {
+				songSelectionMark(col, selected)
+				return
+			}
+			ui.Textf("%02d", index+1).Style(style.FontSize(11), style.TextColor(col.faint), style.SingleLine(true))
+		})
+		a.cover(col, record.AlbumMID, 34)
+		ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Text(record.Title).Style(style.FontSize(13), style.TextColor(col.text), style.SingleLine(true))
 				if record.Status == history.StatusSkipped {
-					ui.Text(c, "已跳过").FontSize(9).FontWeight(600).
-						TextColor(col.gold).SingleLine()
+					ui.Text("已跳过").Style(style.FontSize(9), style.FontWeight(600), style.TextColor(col.gold), style.SingleLine(true))
 				}
 			})
-			ui.Textf(c, "%s · %s", record.Artist, record.Album).FontSize(12).
-				TextColor(col.muted).SingleLine()
+			ui.Textf("%s · %s", record.Artist, record.Album).Style(style.FontSize(12), style.TextColor(col.muted), style.SingleLine(true))
 		})
-		ui.Text(c, record.Quality).Width(56).FontSize(11).TextColor(col.muted).SingleLine()
-		ui.Text(c, format.ByteSize(record.FileSize)).Width(70).FontSize(11).
-			TextColor(col.muted).SingleLine()
-		ui.Text(c, record.CompletedAt.Local().Format("2006-01-02 15:04")).Width(116).
-			FontSize(11).TextColor(col.faint).SingleLine()
+		ui.Text(record.Quality).Style(style.Width(56), style.FontSize(11), style.TextColor(col.muted), style.SingleLine(true))
+		ui.Text(format.ByteSize(record.FileSize)).Style(style.Width(70), style.FontSize(11), style.TextColor(col.muted), style.SingleLine(true))
+		ui.Text(record.CompletedAt.Local().Format("2006-01-02 15:04")).Style(style.Width(116), style.FontSize(11), style.TextColor(col.faint), style.SingleLine(true))
 		if !s.selecting {
-			iconButton(c, col, iconFolder, "在文件夹中显示 "+record.Title, func() {
+			iconButton(col, iconFolder, "在文件夹中显示 "+record.Title, func() {
 				a.showHistoryFile(record.FilePath)
 			})
 		}
 	})
 	a.openHistoryMenu(row, record)
-}
-
-func (a *app) trackHistoryPress(row ui.Element, record history.Record, onLongPress func()) {
-	if record.ID == 0 {
-		return
-	}
-	if row.Pressed() {
-		if a.history.pressID == record.ID {
-			return
-		}
-		a.stopHistoryPress()
-		a.history.pressID = record.ID
-		a.history.pressSeq++
-		seq := a.history.pressSeq
-		a.history.suppressClick = false
-		a.history.pressTimer = time.AfterFunc(songLongPressDelay, func() {
-			a.update(func() {
-				if a.history.pressID != record.ID || a.history.pressSeq != seq {
-					return
-				}
-				a.history.pressTimer = nil
-				a.history.suppressClick = true
-				onLongPress()
-			})
-		})
-		return
-	}
-	if a.history.pressID == record.ID {
-		a.stopHistoryPress()
-	}
-}
-
-func (a *app) stopHistoryPress() {
-	if a.history.pressTimer != nil {
-		a.history.pressTimer.Stop()
-		a.history.pressTimer = nil
-	}
-	a.history.pressID = 0
 }
 
 func (a *app) beginHistorySelectionWith(record history.Record) {
@@ -475,7 +429,6 @@ func (a *app) endHistorySelection() {
 }
 
 func (a *app) resetHistorySelection() {
-	a.stopHistoryPress()
 	a.history.selecting = false
 	a.history.selectedIDs = nil
 	a.history.suppressClick = false
@@ -553,12 +506,12 @@ func (a *app) confirmDeleteHistory(ids []int64) {
 		return
 	}
 	a.history.deleteIDs = append([]int64(nil), ids...)
-	a.history.confirmDelete = true
+	a.history.confirmDelete.Set(true)
 	a.refresh()
 }
 
-func (a *app) deleteHistoryModal(c *ui.Context, col colors) {
-	a.modal(c, col, &a.history.confirmDelete, "删除下载记录", 380, func(close func()) {
+func (a *app) deleteHistoryModal() {
+	a.modal(a.history.confirmDelete, "删除下载记录", 380, func(col colors, close func()) {
 		ids := a.history.deleteIDs
 		title := "确定删除这条下载记录吗？"
 		if len(ids) == 1 {
@@ -571,21 +524,19 @@ func (a *app) deleteHistoryModal(c *ui.Context, col colors) {
 		} else if len(ids) > 1 {
 			title = fmt.Sprintf("确定删除选中的 %d 条下载记录吗？", len(ids))
 		}
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, iconAlert).Size(20, 20).TextColor(col.gold)
-			ui.Column(c).Gap(4).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, title).FontSize(14).TextColor(col.text).LineHeight(1.35)
-				ui.Text(c, "只删除记录，不会删除已下载的文件。").FontSize(12).
-					TextColor(col.muted).LineHeight(1.35)
+		ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
+			ui.Icon(iconAlert).Style(style.Width(20), style.Height(20), style.TextColor(col.gold))
+			ui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Text(title).Style(style.FontSize(14), style.TextColor(col.text), style.LineHeight(1.35))
+				ui.Text("只删除记录，不会删除已下载的文件。").Style(style.FontSize(12), style.TextColor(col.muted), style.LineHeight(1.35))
 				if a.tagStudioDraftLostByHistoryDelete(ids) {
-					ui.Text(c, "Tag Studio 中这首歌未保存的修改也会被丢弃。").FontSize(12).
-						TextColor(col.gold).LineHeight(1.35)
+					ui.Text("Tag Studio 中这首歌未保存的修改也会被丢弃。").Style(style.FontSize(12), style.TextColor(col.gold), style.LineHeight(1.35))
 				}
 			})
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			secondaryButton(c, col, nil, "取消", close)
-			dangerButton(c, col, "删除", func() {
+		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+			secondaryButton(col, nil, "取消", close)
+			dangerButton(col, "删除", func() {
 				ids := a.history.deleteIDs
 				close()
 				a.deleteHistoryRecords(ids)

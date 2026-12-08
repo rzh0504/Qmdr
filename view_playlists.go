@@ -7,32 +7,51 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/qqmusic"
 )
 
-func (a *app) playlistsView(c *ui.Context, col colors) {
-	if !a.login.loggedIn {
-		a.playlistsSignedOut(c, col)
-		return
-	}
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Gap(16).Children(func() {
-		a.playlistSidebar(c, col)
-		a.playlistPreview(c, col)
+// playlistsPageMount mounts the page once per sign-in and look: the song
+// list's rows stay mounted, and the parts that follow the state around
+// them re-render on their own.
+func (a *app) playlistsPageMount(c *ui.Context, col colors) {
+	ui.DynamicOn(func() bool {
+		_ = a.rev.Get()
+		return a.login.loggedIn
+	}, func(loggedIn bool) {
+		col := a.buildColors(c)
+		if !loggedIn {
+			a.playlistsSignedOut(col)
+			return
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Gap(16)).Children(func() {
+			ui.Dynamic(func() {
+				_ = a.rev.Get()
+				a.playlistSidebar(a.buildColors(c))
+			})
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.MinHeight(0), s.Gap(12)).Children(func() {
+				ui.Dynamic(func() {
+					_ = a.rev.Get()
+					a.playlistPreviewHeader(a.buildColors(c))
+				})
+				a.playlistSongsMount(c, col)
+			})
+		})
 	})
 }
 
 // playlistsSignedOut replaces the empty two-pane layout with a single login
 // prompt, since the page has nothing usable before signing in.
-func (a *app) playlistsSignedOut(c *ui.Context, col colors) {
-	ui.Column(c).Fill().Center().Children(func() {
-		ui.Column(c).Width(420).Children(func() {
-			emptyState(c, col, iconLogin, "登录后读取歌单", "QQ 音乐歌单需要登录后才能读取和下载。")
-			ui.Row(c).Gap(8).Justify(ui.Center).Children(func() {
-				primaryButton(c, col, iconLogin, "QQ 登录", func() {
+func (a *app) playlistsSignedOut(col colors) {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(420)).Children(func() {
+			emptyState(col, iconLogin, "登录后读取歌单", "QQ 音乐歌单需要登录后才能读取和下载。")
+			ui.Row().Style(s.Gap(8), s.Justify(s.Center)).Children(func() {
+				primaryButton(col, iconLogin, "QQ 登录", func() {
 					a.openQR("QQ")
 				})
-				secondaryButton(c, col, iconLogin, "微信登录", func() {
+				secondaryButton(col, iconLogin, "微信登录", func() {
 					a.openQR("微信")
 				})
 			})
@@ -45,51 +64,50 @@ func (a *app) viewingOtherPlaylists() bool {
 	return owner != "" && owner != a.api.UserID()
 }
 
-func listPanel(c *ui.Context, col colors, key string, fn func()) ui.Element {
-	panel := ui.Column(c).Grow(1).MinHeight(0).FillWidth().Padding(4)
+func listPanel(col colors, scroll *ui.ScrollState, fn func()) ui.Element {
+	panel := ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(4))
 	smoothFlat(panel, col, 12, col.chip)
 	panel.Children(func() {
-		ui.Scroll(c).Key(key).Grow(1).MinHeight(0).FillWidth().Gap(1).Children(fn)
+		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(1)).TrackScroll(scroll).Children(fn)
 	})
 	return panel
 }
 
-func (a *app) playlistSidebar(c *ui.Context, col colors) {
-	ui.Column(c).Width(264).FillHeight().MinHeight(0).Gap(12).Children(func() {
+func (a *app) playlistSidebar(col colors) {
+	ui.Column().Style(s.Width(264), s.Height(s.Fill), s.MinHeight(0), s.Gap(12)).Children(func() {
 		title := "我的歌单"
 		if a.viewingOtherPlaylists() {
 			title = "其他用户的歌单"
 		}
-		ui.Row(c).Height(44).FillWidth().AlignItems(ui.Center).Padding(0, 4).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(col.muted)
+		ui.Row().Style(s.Height(44), s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Text(title).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(col.muted))
 					if len(a.playlists.items) > 0 {
-						ui.Textf(c, "%d", len(a.playlists.items)).FontSize(12).TextColor(col.faint)
+						ui.Textf("%d", len(a.playlists.items)).Style(s.FontSize(12), s.TextColor(col.faint))
 					}
 				})
 				if a.viewingOtherPlaylists() {
-					ui.Text(c, a.playlists.owner).FontSize(11).TextColor(col.faint).
-						SingleLine().Ellipsis("…")
+					ui.Text(a.playlists.owner).Style(s.FontSize(11), s.TextColor(col.faint), s.SingleLine(true), s.Ellipsis("…"))
 				}
 			})
 			if a.playlists.loading || a.playlists.refreshing {
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Padding(2, 6).Children(func() {
-					ui.Spinner(c).Size(12, 12)
-					ui.Text(c, "刷新").FontSize(12).TextColor(col.faint)
+				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(2, 6)).Children(func() {
+					ui.Spinner().Style(s.Width(12), s.Height(12))
+					ui.Text("刷新").Style(s.FontSize(12), s.TextColor(col.faint))
 				})
 			} else {
-				chipButton(c, col, iconRefresh, "刷新", a.refreshPlaylists)
+				chipButton(col, iconRefresh, "刷新", a.refreshPlaylists)
 			}
 			if a.viewingOtherPlaylists() {
-				chipButton(c, col, iconChevronLeft, "返回我的", a.loadOwnPlaylists)
+				chipButton(col, iconChevronLeft, "返回我的", a.loadOwnPlaylists)
 			} else {
-				chipButton(c, col, iconUser, "按 ID 查看", a.openMusicIDModal)
+				chipButton(col, iconUser, "按 ID 查看", a.openMusicIDModal)
 			}
 		})
 
 		if len(a.playlists.items) == 0 {
-			sheet(c, col, func() {
+			sheet(col, func() {
 				title := "还没有歌单"
 				hint := "点击刷新按钮读取歌单。"
 				switch {
@@ -100,39 +118,33 @@ func (a *app) playlistSidebar(c *ui.Context, col colors) {
 					title = "没有公开歌单"
 					hint = "该用户没有可读取的公开歌单，或 ID 无效。"
 				}
-				emptyState(c, col, iconLibrary, title, hint)
+				emptyState(col, iconLibrary, title, hint)
 			})
 			if a.playlists.err != "" {
-				ui.Text(c, a.playlists.err).FontSize(11).TextColor(col.red).MaxLines(2).Padding(0, 4)
+				ui.Text(a.playlists.err).Style(s.FontSize(11), s.TextColor(col.red), s.MaxLines(2), s.Padding(0, 4))
 			}
 			return
 		}
 
-		listPanel(c, col, "playlists-"+a.playlists.owner, func() {
+		listPanel(col, a.playlists.listScroll, func() {
 			for i, playlist := range a.playlists.items {
 				i, playlist := i, playlist
 				selected := i == a.playlists.selected
-				btn := ui.ButtonBase(c).Gap(9).Padding(6, 8).Height(46).Radius(8).
-					AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(playlist.Name)
+				attrs := []s.Attr{s.Gap(9), s.Padding(6, 8), s.Height(46), s.Radius(8), s.Align(s.Center), s.Cursor(s.CursorPointer)}
 				if selected {
-					btn.Background(col.rowSelected)
-					chosen(btn, col)
-				} else if btn.Hovered() {
-					btn.Background(col.sheetHover)
+					attrs = append(append([]s.Attr{s.Background(col.rowSelected)}, chosenAttrs(col)...), attrs...)
+				} else {
+					attrs = append(attrs, s.Hover(s.Background(col.sheetHover)))
 				}
-				if btn.Clicked() {
+				btn := ui.ButtonBase().Style(attrs...).Label(playlist.Name)
+				btn.OnClick(func() {
 					a.loadPlaylistSongs(i)
-				}
+				})
 				btn.Children(func() {
-					playlistIcon(c, col, playlist, 30)
-					ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-						name := ui.Text(c, playlist.Name).FontSize(13).FontWeight(400).
-							TextColor(col.text).SingleLine()
-						if name.Truncated() {
-							name.Tooltip(playlist.Name)
-						}
-						ui.Textf(c, "%d 首", playlist.Count).FontSize(11).
-							TextColor(col.muted).SingleLine()
+					playlistIcon(col, playlist, 30)
+					ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+						ui.Text(playlist.Name).Style(s.FontSize(13), s.FontWeight(400), s.TextColor(col.text), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
+						ui.Textf("%d 首", playlist.Count).Style(s.FontSize(11), s.TextColor(col.muted), s.SingleLine(true))
 					})
 				})
 			}
@@ -140,100 +152,237 @@ func (a *app) playlistSidebar(c *ui.Context, col colors) {
 	})
 }
 
-func (a *app) playlistPreview(c *ui.Context, col colors) {
-	ui.Column(c).Grow(1).MinWidth(0).FillHeight().MinHeight(0).Gap(12).Children(func() {
-		if len(a.playlists.items) == 0 || a.playlists.selected < 0 || a.playlists.selected >= len(a.playlists.items) {
-			sheet(c, col, func() {
-				emptyState(c, col, iconPlay, "选择一个歌单", "左侧选择歌单后，这里会显示歌曲。")
-			})
-			return
-		}
-		playlist := a.playlists.items[a.playlists.selected]
-		selectedCount := a.selectedSongCount()
+// playlistPreviewHeader is the selected playlist's line: its name, the
+// counts and the actions of the moment.
+func (a *app) playlistPreviewHeader(col colors) {
+	p := &a.playlists
+	if len(p.items) == 0 || p.selected < 0 || p.selected >= len(p.items) {
+		return
+	}
+	playlist := p.items[p.selected]
+	selectedCount := a.selectedSongCount()
 
-		ui.Row(c).Height(44).FillWidth().AlignItems(ui.Center).Children(func() {
-			playlistIcon(c, col, playlist, 44)
-			ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-				name := ui.Text(c, playlist.Name).FontSize(16).FontWeight(600).
-					TextColor(col.text).SingleLine()
-				if name.Truncated() {
-					name.Tooltip(playlist.Name)
-				}
-				if a.playlists.selecting {
-					ui.Textf(c, "已选 %d / %d 首", selectedCount, len(a.playlists.songs)).
-						FontSize(12).TextColor(col.accent)
-				} else {
-					ui.Textf(c, "%d 首", playlist.Count).FontSize(12).TextColor(col.muted)
-				}
-			})
-			if a.playlists.loadingSongs {
-				ui.Spinner(c).Size(15, 15)
-			} else if len(a.playlists.songs) > 0 {
-				ui.Row(c).Gap(6).Shrink(0).AlignItems(ui.Center).Children(func() {
-					if a.playlists.selecting {
-						allLabel := "全选"
-						if a.allSongsSelected() {
-							allLabel = "取消全选"
-						}
-						ghostButton(c, col, nil, allLabel, a.toggleAllSongs)
-						if selectedCount > 0 {
-							primaryButton(c, col, iconDownload, "下载所选", a.downloadSelectedSongs)
-						} else {
-							primaryButtonDisabled(c, col, iconDownload, "下载所选")
-						}
-						secondaryButton(c, col, nil, "退出", a.endSongSelection)
-					} else {
-						primaryButton(c, col, iconDownload, "下载歌单", a.downloadCurrentPlaylist)
-					}
-				})
+	ui.Row().Style(s.Height(44), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		playlistIcon(col, playlist, 44)
+		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Text(playlist.Name).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(col.text), s.SingleLine(true), s.Ellipsis("…")).TooltipTruncated()
+			if a.playlists.selecting {
+				ui.Textf("已选 %d / %d 首", selectedCount, len(a.playlists.songs)).
+					Style(s.FontSize(12), s.TextColor(col.accent))
+			} else {
+				ui.Textf("%d 首", playlist.Count).Style(s.FontSize(12), s.TextColor(col.muted))
 			}
 		})
-
-		switch {
-		case a.playlists.loadingSongs:
-			loadingState(c, col, "正在加载歌曲…")
-		case a.playlists.err != "":
-			softCard(c, col, func() {
-				ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconAlert).Size(15, 15).TextColor(col.red)
-					ui.Text(c, a.playlists.err).FontSize(12).TextColor(col.red).Grow(1).MaxLines(2)
-					secondaryButton(c, col, iconRefresh, "重试", func() {
-						a.loadPlaylistSongs(a.playlists.selected)
-					})
-				})
-			})
-		case len(a.playlists.songs) == 0:
-			sheet(c, col, func() {
-				emptyState(c, col, iconMusic, "歌单为空", "这个歌单暂时没有可下载的歌曲。")
-			})
-		default:
-			if a.playlists.notice != "" {
-				ui.Row(c).FillWidth().Gap(7).AlignItems(ui.Center).Padding(0, 4).Children(func() {
-					ui.Icon(c, iconAlert).Size(14, 14).TextColor(col.gold)
-					ui.Text(c, a.playlists.notice).FontSize(12).TextColor(col.muted).
-						Grow(1).MaxLines(2)
-				})
-			}
-			listPanel(c, col, "songs-"+a.playlists.owner+"-"+strconv.FormatInt(playlist.TID, 10), func() {
-				for i, song := range a.playlists.songs {
-					i, song := i, song
-					selected := a.playlists.selecting && a.playlists.selectedMids[song.Mid]
-					var longPress func()
-					if !a.playlists.selecting {
-						longPress = func() { a.beginSongSelectionWith(song) }
+		if a.playlists.loadingSongs {
+			ui.Spinner().Style(s.Width(15), s.Height(15))
+		} else if len(a.playlists.songs) > 0 {
+			ui.Row().Style(s.Gap(6), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+				if a.playlists.selecting {
+					allLabel := "全选"
+					if a.allSongsSelected() {
+						allLabel = "取消全选"
 					}
-					row := a.songRow(c, col, song, songRowOptions{
-						index:       i,
-						selected:    selected,
-						selectMode:  a.playlists.selecting,
-						onSelect:    func() { a.toggleSongSelection(song) },
-						onLongPress: longPress,
-					})
-					a.openSongMenu(row, song, a.playlists.selecting)
+					ghostButton(col, nil, allLabel, a.toggleAllSongs)
+					if selectedCount > 0 {
+						primaryButton(col, iconDownload, "下载所选", a.downloadSelectedSongs)
+					} else {
+						primaryButtonDisabled(col, iconDownload, "下载所选")
+					}
+					secondaryButton(col, nil, "退出", a.endSongSelection)
+				} else {
+					primaryButton(col, iconDownload, "下载歌单", a.downloadCurrentPlaylist)
 				}
 			})
 		}
 	})
+}
+
+type playlistPhase int
+
+const (
+	plPhaseNoSelection playlistPhase = iota
+	plPhaseLoading
+	plPhaseError
+	plPhaseEmpty
+	plPhaseList
+)
+
+type playlistMountKey struct {
+	phase playlistPhase
+	gen   int
+	dark  bool
+}
+
+// playlistSongsMount keeps the song list mounted across ordinary updates:
+// it is made anew only when the list itself changes phase or the look
+// changes, so background updates do not rebuild a thousand rows.
+func (a *app) playlistSongsMount(c *ui.Context, col colors) {
+	ui.DynamicOn(func() playlistMountKey {
+		_ = a.rev.Get()
+		return playlistMountKey{phase: a.playlistPhaseOf(), gen: a.themeGen.Get(), dark: c.Theme().Dark}
+	}, func(key playlistMountKey) {
+		col := a.buildColors(c)
+		switch key.phase {
+		case plPhaseNoSelection:
+			sheet(col, func() {
+				emptyState(col, iconPlay, "选择一个歌单", "左侧选择歌单后，这里会显示歌曲。")
+			})
+		case plPhaseLoading:
+			loadingState(col, "正在加载歌曲…")
+		case plPhaseError:
+			softCard(col, func() {
+				ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconAlert).Style(s.Width(15), s.Height(15), s.TextColor(col.red))
+					ui.Text(a.playlists.err).Style(s.FontSize(12), s.TextColor(col.red), s.Grow(1), s.MaxLines(2))
+					secondaryButton(col, iconRefresh, "重试", func() {
+						a.loadPlaylistSongs(a.playlists.selected)
+					})
+				})
+			})
+		case plPhaseEmpty:
+			sheet(col, func() {
+				emptyState(col, iconMusic, "歌单为空", "这个歌单暂时没有可下载的歌曲。")
+			})
+		case plPhaseList:
+			ui.Show(func() bool { _ = a.rev.Get(); return a.playlists.notice != "" }, func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(7), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
+					ui.Icon(iconAlert).Style(s.Width(14), s.Height(14), s.TextColor(col.gold))
+					ui.Text(func() string { _ = a.rev.Get(); return a.playlists.notice }).Style(s.FontSize(12), s.TextColor(col.muted), s.Grow(1), s.MaxLines(2))
+				})
+			})
+			listPanel(col, a.playlists.songsScroll, func() {
+				ui.For(func() []string { _ = a.playlists.songsRev.Get(); return a.playlistSongKeys() },
+					func(key string) string { return key },
+					func(key string) { a.playlistSongRowLive(col, key) })
+			})
+		}
+	})
+}
+
+func (a *app) playlistPhaseOf() playlistPhase {
+	p := &a.playlists
+	if len(p.items) == 0 || p.selected < 0 || p.selected >= len(p.items) {
+		return plPhaseNoSelection
+	}
+	if p.loadingSongs {
+		return plPhaseLoading
+	}
+	if p.err != "" {
+		return plPhaseError
+	}
+	if len(p.songs) == 0 {
+		return plPhaseEmpty
+	}
+	return plPhaseList
+}
+
+// playlistSongKeys names the rows by their place and MID: a reload that
+// reorders the list makes the rows anew, any other update keeps them.
+func (a *app) playlistSongKeys() []string {
+	songs := a.playlists.songs
+	keys := make([]string, len(songs))
+	for i, song := range songs {
+		keys[i] = strconv.Itoa(i) + ":" + song.Mid
+	}
+	return keys
+}
+
+func (a *app) playlistSongAt(key string) (int, *Song) {
+	head, mid, ok := strings.Cut(key, ":")
+	if !ok {
+		return -1, nil
+	}
+	index, err := strconv.Atoi(head)
+	if err != nil || index < 0 || index >= len(a.playlists.songs) {
+		return -1, nil
+	}
+	song := &a.playlists.songs[index]
+	if song.Mid != mid {
+		return -1, nil
+	}
+	return index, song
+}
+
+// playlistSongRowLive is one song of the selected playlist, made once per
+// key: selection and mode follow the update through bindings.
+func (a *app) playlistSongRowLive(col colors, key string) {
+	index, songPtr := a.playlistSongAt(key)
+	if songPtr == nil {
+		return
+	}
+	song := *songPtr
+	selected := func() bool {
+		return a.playlists.selectingSig.Get() && a.playlists.selectedSet.Has(song.Mid)
+	}
+
+	row := ui.Row().Style(
+		s.Gap(10), s.Padding(7, 10), s.Height(52), s.Radius(8), s.Align(s.Center),
+		songRowHover(col),
+		s.Dynamic(func() s.Attr {
+			if selected() {
+				fill := col.accent.Alpha(0.06)
+				if col.dark {
+					fill = col.accent.Alpha(0.12)
+				}
+				return s.Of(s.Background(fill), s.Cursor(s.CursorPointer))
+			}
+			if a.playlists.selectingSig.Get() {
+				return s.Cursor(s.CursorPointer)
+			}
+			return s.Attr{}
+		}),
+	)
+	row.OnLongPress(func() {
+		if a.playlists.selecting {
+			return
+		}
+		a.playlists.suppressClick = true
+		a.beginSongSelectionWith(song)
+	})
+	row.OnClick(func() {
+		if !a.playlists.selecting {
+			return
+		}
+		if a.playlists.suppressClick {
+			a.playlists.suppressClick = false
+			return
+		}
+		a.toggleSongSelection(song)
+	})
+	row.Children(func() {
+		ui.Dynamic(func() {
+			if a.playlists.selectingSig.Get() {
+				picked := a.playlists.selectedSet.Has(song.Mid)
+				ui.Row().Style(s.Width(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					songSelectionMark(col, picked)
+				})
+				return
+			}
+			ui.Textf("%02d", index+1).Style(s.Width(24), s.FontSize(11), s.TextColor(col.faint), s.SingleLine(true))
+		})
+		a.cover(col, song.AlbumMid, 34)
+		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(song.Title).Style(s.FontSize(13), s.FontWeight(400), s.TextColor(col.text), s.SingleLine(true)).TooltipTruncated()
+				if song.VIP {
+					ui.Text("VIP").Style(s.FontSize(9), s.FontWeight(600), s.TextColor(col.gold), s.SingleLine(true))
+				}
+				if song.Quality != "" {
+					ui.Text(song.Quality).Style(s.FontSize(10), s.TextColor(col.muted), s.SingleLine(true))
+				}
+			})
+			ui.Textf("%s · %s", song.Artist, song.Album).Style(s.FontSize(12), s.TextColor(col.muted), s.SingleLine(true))
+		})
+		ui.Text(song.Duration).Style(s.Width(38), s.FontSize(11), s.TextColor(col.faint), s.SingleLine(true))
+	})
+	a.openSongMenu(row, song, func() bool { return a.playlists.selecting })
+}
+
+func (a *app) setPlaylistSongs(songs []Song) {
+	a.playlists.songs = songs
+	if a.playlists.songsRev != nil {
+		a.playlists.songsRev.Set(a.playlists.songsRev.Peek() + 1)
+	}
 }
 
 func (a *app) beginSongSelectionWith(song Song) {
@@ -243,9 +392,18 @@ func (a *app) beginSongSelectionWith(song Song) {
 	}
 	if !a.playlists.selecting {
 		a.playlists.selecting = true
+		if a.playlists.selectingSig != nil {
+			a.playlists.selectingSig.Set(true)
+		}
 		a.playlists.selectedMids = make(map[string]bool)
+		if a.playlists.selectedSet != nil {
+			a.playlists.selectedSet.Clear()
+		}
 	}
 	a.playlists.selectedMids[song.Mid] = true
+	if a.playlists.selectedSet != nil {
+		a.playlists.selectedSet.Add(song.Mid)
+	}
 	if a.selectedSongCount() == 0 {
 		a.resetSongSelection()
 	}
@@ -258,9 +416,14 @@ func (a *app) endSongSelection() {
 }
 
 func (a *app) resetSongSelection() {
-	a.stopSongPress()
 	a.playlists.selecting = false
+	if a.playlists.selectingSig != nil {
+		a.playlists.selectingSig.Set(false)
+	}
 	a.playlists.selectedMids = make(map[string]bool)
+	if a.playlists.selectedSet != nil {
+		a.playlists.selectedSet.Clear()
+	}
 	a.playlists.suppressClick = false
 }
 
@@ -274,11 +437,17 @@ func (a *app) toggleSongSelection(song Song) {
 	}
 	if a.playlists.selectedMids[song.Mid] {
 		delete(a.playlists.selectedMids, song.Mid)
+		if a.playlists.selectedSet != nil {
+			a.playlists.selectedSet.Delete(song.Mid)
+		}
 		if a.selectedSongCount() == 0 {
 			a.resetSongSelection()
 		}
 	} else {
 		a.playlists.selectedMids[song.Mid] = true
+		if a.playlists.selectedSet != nil {
+			a.playlists.selectedSet.Add(song.Mid)
+		}
 	}
 	a.refresh()
 }
@@ -295,12 +464,19 @@ func (a *app) toggleAllSongs() {
 
 func (a *app) selectAllSongs() {
 	next := make(map[string]bool, len(a.playlists.songs))
+	keys := make([]string, 0, len(a.playlists.songs))
 	for _, song := range a.playlists.songs {
 		if strings.TrimSpace(song.Mid) != "" {
-			next[song.Mid] = true
+			if !next[song.Mid] {
+				next[song.Mid] = true
+				keys = append(keys, song.Mid)
+			}
 		}
 	}
 	a.playlists.selectedMids = next
+	if a.playlists.selectedSet != nil {
+		a.playlists.selectedSet.Replace(keys...)
+	}
 	if len(next) == 0 {
 		a.resetSongSelection()
 	}
@@ -380,12 +556,17 @@ func (a *app) pruneSongSelection() {
 		return
 	}
 	next := make(map[string]bool, len(a.playlists.selectedMids))
+	keys := make([]string, 0, len(a.playlists.selectedMids))
 	for _, song := range a.playlists.songs {
-		if a.playlists.selectedMids[song.Mid] {
+		if a.playlists.selectedMids[song.Mid] && !next[song.Mid] {
 			next[song.Mid] = true
+			keys = append(keys, song.Mid)
 		}
 	}
 	a.playlists.selectedMids = next
+	if a.playlists.selectedSet != nil {
+		a.playlists.selectedSet.Replace(keys...)
+	}
 	if a.selectedSongCount() == 0 {
 		a.resetSongSelection()
 	}
@@ -464,7 +645,7 @@ func (a *app) applyPlaylistsQuiet(playlists []Playlist) {
 		}
 	}
 	if a.playlists.selected < 0 {
-		a.playlists.songs = nil
+		a.setPlaylistSongs(nil)
 		a.playlists.songsSlot.reset()
 		a.playlists.loadingSongs = false
 		a.playlists.err = ""
@@ -522,7 +703,7 @@ func (a *app) refreshSelectedSongsQuiet() {
 			if songsEqual(a.playlists.songs, mapped) {
 				return
 			}
-			a.playlists.songs = mapped
+			a.setPlaylistSongs(mapped)
 			a.pruneSongSelection()
 			if !a.viewingOtherPlaylists() {
 				a.savePlaylistCache()
@@ -565,8 +746,9 @@ func songsEqual(a, b []Song) bool {
 }
 
 func (a *app) loadOwnPlaylists() {
-	a.playlists.musicIDOpen = false
+	a.playlists.musicIDOpen.Set(false)
 	a.playlists.musicIDErr = ""
+	a.playlists.listScroll.ScrollTo(0, 0)
 	owner := a.api.UserID()
 	a.playlists.resetFetches()
 	a.playlists.loading = false
@@ -577,7 +759,7 @@ func (a *app) loadOwnPlaylists() {
 	a.playlists.notice = ""
 	a.playlists.items = nil
 	a.playlists.selected = -1
-	a.playlists.songs = nil
+	a.setPlaylistSongs(nil)
 	a.resetSongSelection()
 	a.restorePlaylistCache()
 	if len(a.playlists.items) > 0 {
@@ -601,6 +783,7 @@ func (a *app) loadPlaylistsFor(owner string) {
 		return
 	}
 	a.playlists.songsSlot.reset()
+	a.playlists.listScroll.ScrollTo(0, 0)
 	a.playlists.owner = owner
 	a.playlists.loading = true
 	a.playlists.refreshing = false
@@ -609,9 +792,9 @@ func (a *app) loadPlaylistsFor(owner string) {
 	a.playlists.notice = ""
 	a.playlists.items = nil
 	a.playlists.selected = -1
-	a.playlists.songs = nil
+	a.setPlaylistSongs(nil)
 	a.resetSongSelection()
-	a.playlists.musicIDOpen = false
+	a.playlists.musicIDOpen.Set(false)
 	a.playlists.musicIDErr = ""
 	a.refresh()
 	var list []Playlist
@@ -633,7 +816,7 @@ func (a *app) loadPlaylistsFor(owner string) {
 			}
 			a.playlists.items = list
 			a.playlists.selected = -1
-			a.playlists.songs = nil
+			a.setPlaylistSongs(nil)
 			if !a.viewingOtherPlaylists() {
 				a.savePlaylistCache()
 			}
@@ -650,20 +833,20 @@ func (a *app) loadPlaylistsFor(owner string) {
 }
 
 func (a *app) openMusicIDModal() {
-	a.playlists.musicIDInput = ""
+	a.playlists.musicIDInput.Set("")
 	a.playlists.musicIDErr = ""
-	a.playlists.musicIDOpen = true
+	a.playlists.musicIDOpen.Set(true)
 	a.refresh()
 }
 
 func (a *app) closeMusicIDModal() {
-	a.playlists.musicIDOpen = false
+	a.playlists.musicIDOpen.Set(false)
 	a.playlists.musicIDErr = ""
 	a.refresh()
 }
 
 func (a *app) submitMusicID() {
-	id := strings.TrimSpace(a.playlists.musicIDInput)
+	id := strings.TrimSpace(a.playlists.musicIDInput.Peek())
 	if !validMusicID(id) {
 		a.playlists.musicIDErr = "请输入数字 music ID"
 		a.refresh()
@@ -674,7 +857,7 @@ func (a *app) submitMusicID() {
 		a.refresh()
 		return
 	}
-	a.playlists.musicIDOpen = false
+	a.playlists.musicIDOpen.Set(false)
 	a.playlists.musicIDErr = ""
 	if id == a.api.UserID() {
 		a.loadOwnPlaylists()
@@ -695,28 +878,31 @@ func validMusicID(id string) bool {
 	return true
 }
 
-func (a *app) musicIDModal(c *ui.Context, col colors) {
-	ui.DialogBase(c, &a.playlists.musicIDOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.4))
-		panel.Width(376).Padding(18)
+func (a *app) musicIDModal() {
+	ui.DialogBase(a.playlists.musicIDOpen, func(backdrop, panel ui.Element) {
+		col := a.buildColors(ui.Current())
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.4)))
+		panel.Style(s.Width(376), s.Padding(18))
 		smoothPanel(panel, col, 16, col.card, false)
-		panel.Shadow(0, 16, 40, 0, col.floatShadow)
+		panel.Style(s.Shadow(s.BoxShadow{Y: 16, Blur: 40, Color: col.floatShadow}))
 		panel.Children(func() {
-			ui.Column(c).FillWidth().Gap(14).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "查看用户歌单").FontSize(15).FontWeight(600).
-						TextColor(col.text).Grow(1)
-					iconButton(c, col, iconX, "关闭", a.closeMusicIDModal)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+					ui.Text("查看用户歌单").Style(s.FontSize(15), s.FontWeight(600), s.TextColor(col.text), s.Grow(1))
+					iconButton(col, iconX, "关闭", a.closeMusicIDModal)
 				})
-				ui.Text(c, "输入 QQ 音乐的数字 music ID，查看该用户公开的歌单。其他用户的「我喜欢」不可读取。").
-					FontSize(12).TextColor(col.muted).MaxWidth(340).LineHeight(1.45)
-				a.textField(c, col, &a.playlists.musicIDInput, "QQ 音乐数字 ID", 340, 34, nil, a.submitMusicID)
-				if a.playlists.musicIDErr != "" {
-					ui.Text(c, a.playlists.musicIDErr).FontSize(12).TextColor(col.red)
-				}
-				ui.Row(c).Gap(6).Justify(ui.End).Children(func() {
-					secondaryButton(c, col, nil, "取消", a.closeMusicIDModal)
-					primaryButton(c, col, iconUser, "查看", a.submitMusicID)
+				ui.Text("输入 QQ 音乐的数字 music ID，查看该用户公开的歌单。其他用户的「我喜欢」不可读取。").
+					Style(s.FontSize(12), s.TextColor(col.muted), s.MaxWidth(340), s.LineHeight(1.45))
+				textFieldSignal(col, a.playlists.musicIDInput, "QQ 音乐数字 ID", 340, 34, nil, a.submitMusicID)
+				ui.Dynamic(func() {
+					_ = a.rev.Get()
+					if a.playlists.musicIDErr != "" {
+						ui.Text(a.playlists.musicIDErr).Style(s.FontSize(12), s.TextColor(col.red))
+					}
+				})
+				ui.Row().Style(s.Gap(6), s.Justify(s.End)).Children(func() {
+					secondaryButton(col, nil, "取消", a.closeMusicIDModal)
+					primaryButton(col, iconUser, "查看", a.submitMusicID)
 				})
 			})
 		})
@@ -729,20 +915,23 @@ func (a *app) loadPlaylistSongs(index int) {
 	}
 	a.resetSongSelection()
 	playlist := a.playlists.items[index]
+	if a.playlists.selected != index {
+		a.playlists.songsScroll.ScrollTo(0, 0)
+	}
 	a.playlists.selected = index
 	if playlist.DirID == 201 && a.viewingOtherPlaylists() {
 		a.playlists.songsSlot.reset()
 		a.playlists.loadingSongs = false
 		a.playlists.err = "其他用户的「我喜欢」不公开"
 		a.playlists.notice = ""
-		a.playlists.songs = nil
+		a.setPlaylistSongs(nil)
 		a.refresh()
 		return
 	}
 	a.playlists.loadingSongs = true
 	a.playlists.err = ""
 	a.playlists.notice = ""
-	a.playlists.songs = nil
+	a.setPlaylistSongs(nil)
 	a.refresh()
 	var page qqmusic.PlaylistPage
 	a.async(&a.playlists.songsSlot, 30*time.Second,
@@ -757,7 +946,7 @@ func (a *app) loadPlaylistSongs(index int) {
 				a.playlists.err = friendlyError(err)
 				return
 			}
-			a.playlists.songs = mapSongs(page)
+			a.setPlaylistSongs(mapSongs(page))
 			a.playlists.notice = truncationNotice(page)
 			a.savePlaylistCache()
 		})

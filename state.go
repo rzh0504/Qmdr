@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"sync"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/history"
@@ -17,7 +16,7 @@ import (
 type searchState struct {
 	slot asyncSlot
 
-	query       string
+	query       *ui.Signal[string]
 	loading     bool
 	searched    bool
 	err         string
@@ -26,7 +25,7 @@ type searchState struct {
 	page        int
 	hasMore     bool
 	loadingMore bool
-	scroll      ui.ScrollState
+	scroll      *ui.ScrollState
 
 	hotSearches    []string
 	hotDay         string
@@ -53,6 +52,9 @@ type playlistState struct {
 	slot      asyncSlot
 	songsSlot asyncSlot
 
+	listScroll  *ui.ScrollState
+	songsScroll *ui.ScrollState
+
 	owner        string
 	loading      bool
 	refreshing   bool
@@ -63,16 +65,16 @@ type playlistState struct {
 	items    []Playlist
 	selected int
 	songs    []Song
+	songsRev *ui.Signal[int]
 
 	selecting     bool
+	selectingSig  *ui.Signal[bool]
 	selectedMids  map[string]bool
-	pressKey      string
-	pressSeq      int
-	pressTimer    *time.Timer
+	selectedSet   *ui.Set[string]
 	suppressClick bool
 
-	musicIDOpen  bool
-	musicIDInput string
+	musicIDOpen  *ui.Signal[bool]
+	musicIDInput *ui.Signal[string]
 	musicIDErr   string
 }
 
@@ -89,7 +91,7 @@ type queueState struct {
 	pending     []Song
 	items       []QueueItem
 	filter      int
-	scroll      ui.ScrollState
+	scroll      *ui.ScrollState
 	seq         int
 	downloading bool
 	runID       int
@@ -97,6 +99,19 @@ type queueState struct {
 
 	taskMu      sync.Mutex
 	taskCancels map[int]context.CancelFunc
+
+	// rowSigs carries each row's live state, so a progress tick repaints
+	// one row instead of rebuilding the page.
+	rowSigs map[int]*ui.Signal[queueRowState]
+}
+
+// queueRowState is what a queue row shows that changes while it lives.
+type queueRowState struct {
+	status   QueueStatus
+	progress float64
+	err      string
+	size     int64
+	quality  string
 }
 
 // contextMenuState is the app's own context menu, drawn with the smooth
@@ -117,7 +132,7 @@ type menuAction struct {
 // updatePrompt is the in-app "new version available" dialog. notes 来自
 // mygo 清单（CHANGELOG 的版本章节）；url 是回退的发布页地址。
 type updatePrompt struct {
-	open    bool
+	open    *ui.Signal[bool]
 	version string
 	notes   string
 	detail  string
@@ -134,25 +149,25 @@ type historyState struct {
 	bytes        int64
 	err          string
 	loading      bool
-	confirmClear bool
-	scroll       ui.ScrollState
+	confirmClear *ui.Signal[bool]
+	scroll       *ui.ScrollState
 
 	selecting     bool
 	selectedIDs   map[int64]bool
-	pressID       int64
-	pressSeq      int
-	pressTimer    *time.Timer
 	suppressClick bool
 
-	confirmDelete bool
+	confirmDelete *ui.Signal[bool]
 	deleteIDs     []int64
 }
 
 // coverState caches fetched cover bitmaps and throttles their fetches.
+// sigs tells the elements showing a cover when its fetch lands, so a
+// loaded cover repaints itself instead of rebuilding the page.
 type coverState struct {
 	cache   map[string]coverEntry
 	loading map[string]bool
 	sem     chan struct{}
+	sigs    map[string]*ui.Signal[int]
 }
 
 // metadataCoverState shares cover bytes between songs of the same album and
@@ -188,7 +203,8 @@ type tagStudioState struct {
 	historyEntries []tagEntry
 	fileEntries    []tagEntry
 	selected       int
-	filter         string
+	filter         *ui.Signal[string]
+	sourceAnim     *ui.Animated
 	sortBy         string // 下载时间（默认顺序）、标题、艺人或专辑
 	historyReady   bool
 	loading        bool
@@ -205,31 +221,58 @@ type tagStudioState struct {
 	metaBusy  bool
 	lyricBusy bool
 
+	// listScroll and batchScroll keep the two lists where the user left
+	// them while the page re-renders.
+	listScroll  *ui.ScrollState
+	batchScroll *ui.ScrollState
+
+	// 表单字段的信号：输入框编辑它们，改动写回 draft，外部加载或
+	// 补全写回它们，输入框在页面更新时保留焦点和文本。
+	fTitle, fArtist, fAlbum, fDate, fGenre, fLanguage *ui.Signal[string]
+	fComposer, fLyricist, fTrack, fDisc, fLyrics       *ui.Signal[string]
+
 	// 批量模式：批量补全工作台。
 	batchMode    bool
+	batchModeSig *ui.Signal[bool]
 	picked       map[string]bool   // pathKey → 已勾选的条目
 	batchResults map[string]string // pathKey → 已补全 / 无更新 / 失败
-	batchConfirm bool
+	batchConfirm *ui.Signal[bool]
 	batchBusy    bool
 	batchDone    int
 	batchTotal   int
 
-	confirmDiscard bool
+	confirmDiscard *ui.Signal[bool]
 	pendingAction  func()
 
 	// confirmLyricsOverwrite guards the lyric fetch: fetching over lyrics
 	// the user edited in the draft asks before replacing them.
-	confirmLyricsOverwrite bool
+	confirmLyricsOverwrite *ui.Signal[bool]
 
 	// matchModal searches QQ Music for a song to bind to an entry without
 	// one, unlocking the completion, lyric and cover lookups for it.
-	matchOpen    bool
+	matchOpen    *ui.Signal[bool]
 	matchFor     string
 	matchSlot    asyncSlot
-	matchQuery   string
+	matchQuery   *ui.Signal[string]
 	matchResults []qqmusic.Song
 	matchLoading bool
 	matchErr     string
+}
+
+// syncFormSignals writes the draft into the form's signals, so the fields
+// follow a file being loaded, a match being bound or a completion.
+func (s *tagStudioState) syncFormSignals() {
+	s.fTitle.Set(s.draft.Title)
+	s.fArtist.Set(s.draft.Artist)
+	s.fAlbum.Set(s.draft.Album)
+	s.fDate.Set(s.draft.Date)
+	s.fGenre.Set(s.draft.Genre)
+	s.fLanguage.Set(s.draft.Language)
+	s.fComposer.Set(s.draft.Composer)
+	s.fLyricist.Set(s.draft.Lyricist)
+	s.fTrack.Set(s.trackText)
+	s.fDisc.Set(s.discText)
+	s.fLyrics.Set(s.draft.Lyrics)
 }
 
 // tagEntry is one file the Tag Studio list offers. The history fields are
@@ -264,7 +307,7 @@ type loginState struct {
 	profileLoading bool
 	profileDone    bool
 
-	qrOpen   bool
+	qrOpen   *ui.Signal[bool]
 	qrFailed bool
 	qrSeq    int
 	qrType   string
@@ -272,5 +315,5 @@ type loginState struct {
 	qrBitmap *ui.Bitmap
 	qrCancel context.CancelFunc
 
-	confirmLogout bool
+	confirmLogout *ui.Signal[bool]
 }

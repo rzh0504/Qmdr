@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/fsutil"
 	"github.com/rzh0504/qmdr/internal/qqmusic"
@@ -56,6 +57,7 @@ func (a *app) enterTagBatch() {
 		return
 	}
 	s.batchMode = true
+	s.batchModeSig.Set(true)
 	s.picked = nil
 	s.batchResults = nil
 	a.refresh()
@@ -64,6 +66,7 @@ func (a *app) enterTagBatch() {
 func (a *app) exitTagBatch() {
 	s := &a.tagStudio
 	s.batchMode = false
+	s.batchModeSig.Set(false)
 	s.picked = nil
 	s.batchResults = nil
 	a.refresh()
@@ -132,24 +135,24 @@ func (a *app) openTagBatchConfirm() {
 		a.setToast("勾选的歌曲都没有关联 QQ 音乐 ID")
 		return
 	}
-	s.batchConfirm = true
+	s.batchConfirm.Set(true)
 	a.refresh()
 }
 
-func (a *app) tagBatchConfirmModal(c *ui.Context, col colors) {
-	a.modal(c, col, &a.tagStudio.batchConfirm, "批量补全", 420, func(close func()) {
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, iconSparkles).Size(20, 20).TextColor(col.accent)
-			ui.Column(c).Gap(4).Grow(1).MinWidth(0).Children(func() {
-				ui.Textf(c, "将为 %d 个文件从 QQ 音乐补全标签信息。", len(a.tagBatchItems())).
-					FontSize(14).TextColor(col.text).LineHeight(1.35)
-				ui.Text(c, "只填写空缺字段（标题、艺人、专辑、日期、流派、语言、作曲、作词）并直接写入文件；未关联的歌曲会先按文件信息自动匹配，匹配不确定的跳过。").
-					FontSize(12).TextColor(col.muted).LineHeight(1.35)
+func (a *app) tagBatchConfirmModal() {
+	a.modal(a.tagStudio.batchConfirm, "批量补全", 420, func(col colors, close func()) {
+		ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
+			ui.Icon(iconSparkles).Style(style.Width(20), style.Height(20), style.TextColor(col.accent))
+			ui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Textf("将为 %d 个文件从 QQ 音乐补全标签信息。", len(a.tagBatchItems())).
+					Style(style.FontSize(14), style.TextColor(col.text), style.LineHeight(1.35))
+				ui.Text("只填写空缺字段（标题、艺人、专辑、日期、流派、语言、作曲、作词）并直接写入文件；未关联的歌曲会先按文件信息自动匹配，匹配不确定的跳过。").
+					Style(style.FontSize(12), style.TextColor(col.muted), style.LineHeight(1.35))
 			})
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			secondaryButton(c, col, nil, "取消", close)
-			primaryButton(c, col, nil, "开始补全", func() {
+		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+			secondaryButton(col, nil, "取消", close)
+			primaryButton(col, nil, "开始补全", func() {
 				close()
 				a.startTagBatchFill()
 			})
@@ -239,7 +242,6 @@ func (a *app) startTagBatchFill() {
 				if status == batchUpdated {
 					a.refreshTagEntryAfterBatch(item.path, info)
 				}
-				a.refresh()
 			})
 			// 每个文件处理完都稍作停顿，降低连续请求的密度。
 			batchPause()
@@ -252,7 +254,6 @@ func (a *app) startTagBatchFill() {
 			}
 			a.toast = fmt.Sprintf("批量补全完成：已补全 %d · 无更新 %d · 未匹配 %d · 失败 %d%s",
 				tally.updated, tally.noop, tally.unmatched, tally.failed, note)
-			a.refresh()
 		})
 	}()
 }
@@ -415,72 +416,93 @@ func (a *app) refreshTagEntryAfterBatch(path string, info tag.Info) {
 	}
 }
 
-// tagBatchView is the batch mode workbench: a toolbar with the source and
-// actions above a full-width table of the current entries.
-func (a *app) tagBatchView(c *ui.Context, col colors) {
-	s := &a.tagStudio
-	ui.Column(c).Fill().Gap(10).Children(func() {
-		// 顶对齐：来源切换控件与普通模式的行顶完全一致，切换批量模式时
-		// tab 不会因工具条被搜索框撑高而往下跳。
-		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
-			a.tagStudioSourceSwitch(c, col)
-			searchBox(c, col, &s.filter, "筛选标题、艺人或路径", nil, func() {
-				s.filter = ""
-				a.refresh()
-			})
-			ui.Spacer(c)
-			if len(a.tagBatchItems()) > 0 {
-				primaryButton(c, col, nil, "开始补全", a.openTagBatchConfirm)
-			} else {
-				primaryButtonDisabled(c, col, nil, "开始补全")
-			}
-		})
-		if len(s.activeEntries()) == 0 {
-			// 来源为空：本地文件夹给出选择入口，下载历史提示为空。
-			if s.source == "files" {
-				ui.Column(c).Fill().Center().Children(func() {
-					a.tagFolderInvite(c, col)
+// tagBatchPageMount mounts the batch workbench once per look: the filter
+// field is made here so typing keeps focus, and the table re-renders on
+// its own.
+func (a *app) tagBatchPageMount(c *ui.Context, col colors) {
+	st := &a.tagStudio
+	padColumn(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(10)).Children(func() {
+			// 顶对齐：来源切换控件与普通模式的行顶完全一致，切换批量模式时
+			// tab 不会因工具条被搜索框撑高而往下跳。
+			ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Start)).Children(func() {
+				ui.Dynamic(func() {
+					_ = a.rev.Get()
+					a.tagStudioSourceSwitch(a.buildColors(c))
 				})
-			} else {
-				emptyState(c, col, iconQueue, "下载历史为空", "退出批量模式，先在来源中加入文件。")
-			}
-			return
-		}
-		// 表头勾选列即全选：与数据行的勾选框同列，点击切换全选。
-		allLabel := a.tagAllPickedLabel()
-		ui.Row(c).FillWidth().Gap(10).Padding(0, 10).AlignItems(ui.Center).Children(func() {
-			headerCheck := ui.ButtonBase(c).Width(36).Height(24).Center().
-				Cursor(ui.CursorPointer).Label(allLabel).Tooltip(allLabel)
-			headerCheck.Children(func() {
-				songSelectionMark(c, col, a.tagAllPicked())
+				searchBox(col, st.filter, "筛选标题、艺人或路径", nil, func() {
+					st.filter.Set("")
+				})
+				ui.Spacer()
+				ui.Dynamic(func() {
+					_ = a.rev.Get()
+					if len(a.tagBatchItems()) > 0 {
+						primaryButton(col, nil, "开始补全", a.openTagBatchConfirm)
+					} else {
+						primaryButtonDisabled(col, nil, "开始补全")
+					}
+				})
 			})
-			if headerCheck.Clicked() {
-				a.toggleAllTagPicked()
-			}
-			ui.Text(c, "标题").FontSize(12).TextColor(col.faint).Grow(1)
-			ui.Text(c, "艺人").FontSize(12).TextColor(col.faint).Width(150)
-			ui.Text(c, "专辑").FontSize(12).TextColor(col.faint).Width(150)
-			ui.Text(c, "状态").FontSize(12).TextColor(col.faint).Width(130)
+			ui.Dynamic(func() {
+				_ = a.rev.Get()
+				a.tagBatchBody(a.buildColors(c))
+			})
 		})
-		// 表格行无行距：连续选中时呈现为一整块。
-		panel := ui.Column(c).Grow(1).MinHeight(0).FillWidth().Padding(4)
-		smoothFlat(panel, col, 12, col.chip)
-		panel.Children(func() {
-			ui.Scroll(c).Key("tag-batch").Grow(1).MinHeight(0).FillWidth().Children(func() {
+	})
+}
+
+// tagBatchBody is everything under the batch toolbar: the empty state or
+// the table, following the entries and the filter.
+func (a *app) tagBatchBody(col colors) {
+	st := &a.tagStudio
+	if len(st.activeEntries()) == 0 {
+		// 来源为空：本地文件夹给出选择入口，下载历史提示为空。
+		if st.source == "files" {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				a.tagFolderInvite(col)
+			})
+		} else {
+			emptyState(col, iconQueue, "下载历史为空", "退出批量模式，先在来源中加入文件。")
+		}
+		return
+	}
+	// 表头勾选列即全选：与数据行的勾选框同列，点击切换全选。
+	allLabel := a.tagAllPickedLabel()
+	ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Padding(0, 10), style.Align(style.Center)).Children(func() {
+		headerCheck := ui.ButtonBase().Style(style.Width(36), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(allLabel).Tooltip(allLabel)
+		headerCheck.Children(func() {
+			songSelectionMark(col, a.tagAllPicked())
+		})
+		headerCheck.OnClick(func() {
+			a.toggleAllTagPicked()
+		})
+		ui.Text("标题").Style(style.FontSize(12), style.TextColor(col.faint), style.Grow(1))
+		ui.Text("艺人").Style(style.FontSize(12), style.TextColor(col.faint), style.Width(150))
+		ui.Text("专辑").Style(style.FontSize(12), style.TextColor(col.faint), style.Width(150))
+		ui.Text("状态").Style(style.FontSize(12), style.TextColor(col.faint), style.Width(130))
+	})
+	// 表格行无行距：连续选中时呈现为一整块。
+	panel := ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(4))
+	smoothFlat(panel, col, 12, col.chip)
+	panel.Children(func() {
+		ui.Dynamic(func() {
+			_ = st.filter.Get()
+			scroll := ui.ScrollView().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).TrackScroll(st.batchScroll)
+			scroll.Children(func() {
 				matched := a.matchedTagEntries()
 				for i, index := range matched {
 					// 邻行的选中态决定本行圆角：连续选中块首/尾保留外圈
 					// 圆角，中间行直角，整块呈现为一个整体。
 					prevPicked := i > 0 && a.tagPickedAt(matched[i-1])
 					nextPicked := i < len(matched)-1 && a.tagPickedAt(matched[i+1])
-					a.tagBatchRow(c, col, index, prevPicked, nextPicked)
+					a.tagBatchRow(col, index, prevPicked, nextPicked)
 				}
 			})
 		})
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Textf(c, "共 %d 个文件 · 已选 %d", len(s.activeEntries()), a.tagPickedCount()).
-				FontSize(11).TextColor(col.faint).Padding(0, 4)
-		})
+	})
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+		ui.Textf("共 %d 个文件 · 已选 %d", len(st.activeEntries()), a.tagPickedCount()).
+			Style(style.FontSize(11), style.TextColor(col.faint), style.Padding(0, 4))
 	})
 }
 
@@ -500,7 +522,7 @@ func (a *app) tagPickedAt(index int) bool {
 // tagBatchRow is one table row: click toggles the pick, the status column
 // shows what the batch would do or did with the file. prevPicked/nextPicked
 // drive the row's corners, so a run of selected rows reads as one block.
-func (a *app) tagBatchRow(c *ui.Context, col colors, index int, prevPicked, nextPicked bool) {
+func (a *app) tagBatchRow(col colors, index int, prevPicked, nextPicked bool) {
 	s := &a.tagStudio
 	entry := &s.activeEntries()[index]
 	picked := s.picked[pathKey(entry.path)]
@@ -513,36 +535,30 @@ func (a *app) tagBatchRow(c *ui.Context, col colors, index int, prevPicked, next
 			br, bl = 0, 0
 		}
 	}
-	row := ui.ButtonBase(c).FillWidth().Height(44).Padding(0, 10).Gap(10).
-		Radius(tl, tr, br, bl).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(entry.displayTitle())
+	row := ui.ButtonBase().Style(style.Width(style.Fill), style.Height(44), style.Padding(0, 10), style.Gap(10), style.Align(style.Center), style.Cursor(style.CursorPointer), style.Radius(tl, tr, br, bl)).Label(entry.displayTitle())
 	if picked {
-		row.Background(col.rowSelected)
-	} else if row.Hovered() {
-		row.Background(col.sheetHover)
+		row.Style(style.Background(col.rowSelected))
+	} else {
+		row.Style(style.Hover(style.Background(col.sheetHover)))
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.toggleTagPicked(entry)
-	}
+	})
 	status, statusColor := a.tagBatchStatus(entry, col)
 	row.Children(func() {
-		ui.Row(c).Width(36).Center().Children(func() {
-			songSelectionMark(c, col, picked)
+		ui.Row().Style(style.Width(36), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			songSelectionMark(col, picked)
 		})
-		ui.Text(c, entry.displayTitle()).FontSize(13).TextColor(col.text).
-			SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		ui.Text(c, entry.displayArtist()).FontSize(12).TextColor(col.muted).
-			SingleLine().Ellipsis("…").Width(150)
-		ui.Text(c, entry.displayAlbum()).FontSize(12).TextColor(col.muted).
-			SingleLine().Ellipsis("…").Width(150)
-		ui.Text(c, status).FontSize(11).TextColor(statusColor).
-			SingleLine().Width(130)
+		ui.Text(entry.displayTitle()).Style(style.FontSize(13), style.TextColor(col.text), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+		ui.Text(entry.displayArtist()).Style(style.FontSize(12), style.TextColor(col.muted), style.SingleLine(true), style.Ellipsis("…"), style.Width(150))
+		ui.Text(entry.displayAlbum()).Style(style.FontSize(12), style.TextColor(col.muted), style.SingleLine(true), style.Ellipsis("…"), style.Width(150))
+		ui.Text(status).Style(style.FontSize(11), style.TextColor(statusColor), style.SingleLine(true), style.Width(130))
 	})
 }
 
 // tagBatchStatus is the table's status column: what the batch would do or
 // did with this entry.
-func (a *app) tagBatchStatus(entry *tagEntry, col colors) (string, ui.Color) {
+func (a *app) tagBatchStatus(entry *tagEntry, col colors) (string, style.Color) {
 	if entry.missing {
 		return "文件缺失", col.red
 	}

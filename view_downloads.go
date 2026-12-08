@@ -1,48 +1,78 @@
 package main
 
 import (
-	"time"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// downloadsView is the merged download page: a tab bar that stays in place,
-// with each tab keeping its own scroll position.
-func (a *app) downloadsView(c *ui.Context, col colors) {
-	ui.Column(c).Grow(1).MinHeight(0).Gap(12).Children(func() {
-		a.downloadsTabs(c, col)
-		if a.view == viewHistory && a.history.loading && a.history.store == nil {
-			loadingState(c, col, "正在加载下载历史…")
-			return
-		}
-		scroll := ui.Scroll(c).Grow(1).MinHeight(0).Gap(18)
-		if a.view == viewQueue {
-			scroll = scroll.TrackScroll(&a.queue.scroll)
-		} else {
-			scroll = scroll.TrackScroll(&a.history.scroll)
-		}
-		scroll.Children(func() {
+// downloadsPageMount mounts the merged page once per tab and look: the
+// queue's rows stay mounted, everything else re-renders on its own.
+func (a *app) downloadsPageMount(c *ui.Context, col colors) {
+	padColumn(func() {
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(12)).Children(func() {
+			ui.Dynamic(func() {
+				_ = a.rev.Get()
+				a.downloadsTabs(a.buildColors(c))
+			})
 			if a.view == viewQueue {
-				a.queueView(c, col)
+				a.queuePageBody(c, col)
 			} else {
-				a.historyView(c, col)
+				a.historyPageBody(c, col)
 			}
 		})
 	})
 }
 
-func (a *app) downloadsTabs(c *ui.Context, col colors) {
-	ui.Row(c).FillWidth().Height(30).AlignItems(ui.Center).Children(func() {
+func (a *app) queuePageBody(c *ui.Context, col colors) {
+	scroll := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(18)).TrackScroll(a.queue.scroll)
+	scroll.Children(func() {
+		ui.Dynamic(func() {
+			_ = a.rev.Get()
+			col := a.buildColors(c)
+			if len(a.queue.items) == 0 && len(a.queue.pending) == 0 {
+				emptyState(col, iconQueue, "队列为空", "在歌单中右键歌曲加入待下载队列，或直接下载歌曲。")
+				return
+			}
+			if len(a.queue.pending) > 0 {
+				a.pendingSection(col)
+			}
+			a.queueSection(col)
+		})
+		a.queueRows(col)
+	})
+}
+
+func (a *app) historyPageBody(c *ui.Context, col colors) {
+	ui.Dynamic(func() {
+		_ = a.rev.Get()
+		col := a.buildColors(c)
+		if a.history.loading && a.history.store == nil {
+			loadingState(col, "正在加载下载历史…")
+			return
+		}
+		scroll := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(18)).TrackScroll(a.history.scroll)
+		scroll.Children(func() {
+			a.historyView(col)
+		})
+	})
+}
+
+func (a *app) downloadsTabs(col colors) {
+	ui.Row().Style(s.Width(s.Fill), s.Height(30), s.Align(s.Center)).Children(func() {
 		segW := float32(84)
-		track := ui.Row(c).Height(30).Padding(2).Radius(8).AlignItems(ui.Center).Shrink(0)
-		pos := track.Animate("downloads-tab", b2f(a.view == viewHistory), 160*time.Millisecond)
+		track := ui.Row().Style(s.Height(30), s.Padding(2), s.Radius(8), s.Align(s.Center), s.NoShrink(true))
 		track.Draw(func(p *ui.Painter, r ui.Rect) {
+			pos := a.downloadsAnim.Peek()
 			chip := smoothRectPath(snapRect(p, r), 8)
 			p.FillPath(&chip, col.chip)
 			thumb := smoothRectPath(snapRect(p, ui.Rect{
 				X: r.X + 2 + pos*segW, Y: r.Y + 2, W: segW, H: 26,
 			}), 6)
 			p.FillPath(&thumb, col.segThumb)
+		})
+		ui.Effect(func() {
+			a.downloadsAnim.Get()
+			track.Repaint()
 		})
 		track.Children(func() {
 			for _, option := range []struct {
@@ -54,21 +84,20 @@ func (a *app) downloadsTabs(c *ui.Context, col colors) {
 			} {
 				option := option
 				active := a.view == option.view
-				seg := ui.ButtonBase(c).Width(segW).Height(26).Radius(6).Center().
-					Cursor(ui.CursorPointer).Label(option.label)
-				if seg.Clicked() {
+				seg := ui.ButtonBase().Style(s.Width(segW), s.Height(26), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(option.label)
+				seg.OnClick(func() {
 					a.showDownloadsTab(option.view)
-				}
+				})
 				fg := col.muted
 				if active {
 					fg = col.text
 				}
 				seg.Children(func() {
-					ui.Text(c, option.label).FontSize(13).TextColor(fg).SingleLine()
+					ui.Text(option.label).Style(s.FontSize(13), s.TextColor(fg), s.SingleLine(true))
 				})
 			}
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 	})
 }
 
@@ -83,7 +112,15 @@ func (a *app) showDownloadsTab(tab viewID) {
 		a.resetHistorySelection()
 	}
 	a.view = tab
+	a.viewSig.Set(a.view)
 	a.downloadsTab = tab
+	if a.downloadsAnim != nil {
+		if tab == viewHistory {
+			a.downloadsAnim.Set(1)
+		} else {
+			a.downloadsAnim.Set(0)
+		}
+	}
 	if tab == viewHistory {
 		a.pruneHistoryNow()
 	}
@@ -97,5 +134,9 @@ func (a *app) openQueueTab() {
 		a.resetHistorySelection()
 	}
 	a.view = viewQueue
+	a.viewSig.Set(a.view)
 	a.downloadsTab = viewQueue
+	if a.downloadsAnim != nil {
+		a.downloadsAnim.Set(0)
+	}
 }

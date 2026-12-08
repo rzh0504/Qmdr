@@ -67,7 +67,12 @@ func (a *app) scheduleSettingsSave() {
 		a.settingsSaveTimer.Stop()
 	}
 	a.settingsSaveTimer = time.AfterFunc(settingsSaveDebounce, func() {
-		a.update(func() {
+		if a.closed.Load() || a.win == nil {
+			return
+		}
+		// A save is not a state change worth a re-render: only the disk
+		// needs the new values.
+		a.win.Update(func() {
 			a.settingsSaveTimer = nil
 			a.saveSettings()
 		})

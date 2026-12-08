@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/fsutil"
 )
@@ -64,20 +65,41 @@ func writeCoverCache(albumMid string, data []byte) {
 	_ = fsutil.WriteFileAtomic(path, data, 0o644)
 }
 
-func (a *app) cover(c *ui.Context, col colors, albumMid string, size float32) ui.Element {
-	bitmap := a.coverBitmap(albumMid)
-	box := ui.Box(c).Size(size, size).Radius(4).
-		Background(col.cardAlt).Border(1, col.border).Clip()
+func (a *app) cover(col colors, albumMid string, size float32) ui.Element {
+	box := ui.Box().Style(s.Width(size), s.Height(size), s.Radius(4), s.Background(col.cardAlt), s.BorderWidth(1), s.BorderColor(col.border), s.Overflow(s.Clip))
 	box.Children(func() {
-		if bitmap != nil {
-			ui.Image(c, bitmap).Size(size, size).Fit(ui.Cover)
+		if albumMid == "" {
+			a.coverPlaceholder(col, size)
 			return
 		}
-		ui.Row(c).Fill().Center().Children(func() {
-			ui.Icon(c, iconMusic).FontSize(size * 0.38).TextColor(col.muted)
+		sig := a.coverSignal(albumMid)
+		ui.DynamicOn(func() int { return sig.Get() }, func(int) {
+			if bitmap := a.coverBitmap(albumMid); bitmap != nil {
+				ui.Image(bitmap).Fit(ui.Cover).Style(s.Width(size), s.Height(size))
+				return
+			}
+			a.coverPlaceholder(col, size)
 		})
 	})
 	return box
+}
+
+// coverPlaceholder fills the cover box with the music note stand-in.
+func (a *app) coverPlaceholder(col colors, size float32) {
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Icon(iconMusic).Style(s.FontSize(size*0.38), s.TextColor(col.muted))
+	})
+}
+
+// coverSignal is the revision of one album's cover, bumped when a fetch
+// for it lands.
+func (a *app) coverSignal(albumMid string) *ui.Signal[int] {
+	sig := a.covers.sigs[albumMid]
+	if sig == nil {
+		sig = ui.NewSignal(0)
+		a.covers.sigs[albumMid] = sig
+	}
+	return sig
 }
 
 func (a *app) coverBitmap(albumMid string) *ui.Bitmap {
@@ -138,7 +160,7 @@ func (a *app) finishCover(albumMid string, data []byte, err error) {
 			_ = os.Remove(coverCachePath(albumMid))
 		}
 	}
-	a.update(func() {
+	a.updateNoRev(func() {
 		delete(a.covers.loading, albumMid)
 		if len(a.covers.cache) >= maxCachedCovers {
 			a.evictOldestCover()
@@ -148,6 +170,9 @@ func (a *app) finishCover(albumMid string, data []byte, err error) {
 			return
 		}
 		a.covers.cache[albumMid] = coverEntry{bitmap: bitmap, at: time.Now()}
+		if sig := a.covers.sigs[albumMid]; sig != nil {
+			sig.Set(sig.Peek() + 1)
+		}
 	})
 }
 
@@ -164,5 +189,6 @@ func (a *app) evictOldestCover() {
 	}
 	if oldest != "" {
 		delete(a.covers.cache, oldest)
+		delete(a.covers.sigs, oldest)
 	}
 }

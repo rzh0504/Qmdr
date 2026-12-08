@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/rzh0504/qmdr/internal/history"
 	"github.com/rzh0504/qmdr/internal/lrc"
@@ -238,8 +239,12 @@ func (a *app) refreshTagHistory() {
 func (a *app) openTagStudioRecord(record history.Record) {
 	action := func() {
 		a.view = viewTagStudio
+		a.viewSig.Set(a.view)
 		s := &a.tagStudio
 		s.source = "history"
+		if s.sourceAnim != nil {
+			s.sourceAnim.Set(0)
+		}
 		if !s.historyReady {
 			s.historyReady = true
 			a.rebuildTagHistory(false)
@@ -335,6 +340,7 @@ func (a *app) fillTagStudioMeta() {
 		fill(&s.draft.Lyricist, credits.Lyricist)
 		if filled > 0 {
 			s.dirty = true
+			s.syncFormSignals()
 			a.toast = fmt.Sprintf("已补全 %d 项信息", filled)
 		} else {
 			a.toast = "没有可补全的信息"
@@ -356,26 +362,25 @@ func (a *app) requestTagLyrics() {
 		return
 	}
 	if strings.TrimSpace(s.draft.Lyrics) != "" && s.draft.Lyrics != s.original.Lyrics {
-		s.confirmLyricsOverwrite = true
+		s.confirmLyricsOverwrite.Set(true)
 		a.refresh()
 		return
 	}
 	a.fetchTagStudioLyrics()
 }
 
-func (a *app) tagStudioLyricsModal(c *ui.Context, col colors) {
-	a.modal(c, col, &a.tagStudio.confirmLyricsOverwrite, "覆盖已修改的歌词", 380, func(close func()) {
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, iconAlert).Size(20, 20).TextColor(col.gold)
-			ui.Column(c).Gap(4).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, "当前歌词已被手动修改。").FontSize(14).TextColor(col.text).LineHeight(1.35)
-				ui.Text(c, "获取歌词会覆盖这些修改，且无法恢复。").FontSize(12).
-					TextColor(col.muted).LineHeight(1.35)
+func (a *app) tagStudioLyricsModal() {
+	a.modal(a.tagStudio.confirmLyricsOverwrite, "覆盖已修改的歌词", 380, func(col colors, close func()) {
+		ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
+			ui.Icon(iconAlert).Style(style.Width(20), style.Height(20), style.TextColor(col.gold))
+			ui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Text("当前歌词已被手动修改。").Style(style.FontSize(14), style.TextColor(col.text), style.LineHeight(1.35))
+				ui.Text("获取歌词会覆盖这些修改，且无法恢复。").Style(style.FontSize(12), style.TextColor(col.muted), style.LineHeight(1.35))
 			})
 		})
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			secondaryButton(c, col, nil, "取消", close)
-			dangerButton(c, col, "覆盖获取", func() {
+		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+			secondaryButton(col, nil, "取消", close)
+			dangerButton(col, "覆盖获取", func() {
 				close()
 				a.fetchTagStudioLyrics()
 			})
@@ -427,6 +432,7 @@ func (a *app) fetchTagStudioLyrics() {
 			a.toast = "没有获取到歌词"
 		default:
 			s.draft.Lyrics = text
+			s.fLyrics.Set(text)
 			s.dirty = true
 			a.toast = "歌词已更新"
 		}
@@ -445,12 +451,13 @@ func (a *app) openTagMatch() {
 		return
 	}
 	s.matchFor = entry.path
-	s.matchQuery = a.tagMatchQuery(entry)
+	query := a.tagMatchQuery(entry)
+	s.matchQuery.Set(query)
 	s.matchResults = nil
 	s.matchErr = ""
-	s.matchOpen = true
+	s.matchOpen.Set(true)
 	a.refresh()
-	if strings.TrimSpace(s.matchQuery) != "" {
+	if strings.TrimSpace(query) != "" {
 		a.searchTagMatch()
 	}
 }
@@ -480,7 +487,7 @@ func (a *app) searchTagMatch() {
 	if s.matchLoading {
 		return
 	}
-	query := strings.TrimSpace(s.matchQuery)
+	query := strings.TrimSpace(s.matchQuery.Peek())
 	if query == "" {
 		a.setToast("请输入歌曲名或歌手")
 		return
@@ -517,7 +524,7 @@ func (a *app) bindTagMatch(song qqmusic.Song) {
 	s := &a.tagStudio
 	entry := s.activeEntry(s.selected)
 	if entry == nil || !samePath(entry.path, s.matchFor) {
-		s.matchOpen = false
+		s.matchOpen.Set(false)
 		a.refresh()
 		return
 	}
@@ -533,65 +540,68 @@ func (a *app) bindTagMatch(song qqmusic.Song) {
 			s.dirty = true
 		}
 	}
-	s.matchOpen = false
+	s.matchOpen.Set(false)
 	a.setToast("已关联「" + song.Title + "」，保存后关联写入文件")
 }
 
-func (a *app) tagMatchModal(c *ui.Context, col colors) {
+func (a *app) tagMatchModal() {
 	s := &a.tagStudio
-	a.modal(c, col, &s.matchOpen, "搜索匹配歌曲", 460, func(close func()) {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
-			ui.Text(c, "已按文件信息自动搜索，结果不对可修改关键词重搜；点选关联后即可补全信息，保存时关联写入文件。").
-				FontSize(12).TextColor(col.muted).LineHeight(1.35)
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				a.textField(c, col, &s.matchQuery, "歌曲名或歌手", 0, 30, nil, a.searchTagMatch)
-				if s.matchLoading {
-					ui.Spinner(c).Size(14, 14).Shrink(0)
-				} else {
-					secondaryButton(c, col, iconSearch, "搜索", a.searchTagMatch)
-				}
-			})
-			switch {
-			case s.matchErr != "":
-				ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconAlert).Size(14, 14).TextColor(col.red)
-					ui.Text(c, s.matchErr).FontSize(12).TextColor(col.red).Grow(1).MaxLines(2)
-				})
-			case len(s.matchResults) == 0 && !s.matchLoading:
-				ui.Text(c, "输入关键词开始搜索").FontSize(12).TextColor(col.faint)
-			}
-			if len(s.matchResults) > 0 {
-				ui.Scroll(c).FillWidth().Height(264).Gap(1).Children(func() {
-					for _, song := range s.matchResults {
-						song := song
-						row := ui.ButtonBase(c).FillWidth().Height(46).Radius(8).
-							Padding(6, 8).Gap(9).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(song.Title)
-						if row.Hovered() {
-							row.Background(col.sheetHover)
-						}
-						if row.Clicked() {
-							close()
-							a.bindTagMatch(song)
-						}
-						row.Children(func() {
-							ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-								ui.Text(c, song.Title).FontSize(13).TextColor(col.text).SingleLine()
-								detail := strings.Join(song.Artists, " / ")
-								if song.Album != "" {
-									if detail != "" {
-										detail += " · "
-									}
-									detail += song.Album
-								}
-								ui.Text(c, detail).FontSize(11).TextColor(col.muted).SingleLine().Ellipsis("…")
-							})
-							if song.VIP {
-								ui.Text(c, "VIP").FontSize(9).FontWeight(600).TextColor(col.gold).Shrink(0)
-							}
-						})
+	a.modal(s.matchOpen, "搜索匹配歌曲", 460, func(col colors, close func()) {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+			ui.Text("已按文件信息自动搜索，结果不对可修改关键词重搜；点选关联后即可补全信息，保存时关联写入文件。").
+				Style(style.FontSize(12), style.TextColor(col.muted), style.LineHeight(1.35))
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				textFieldSignal(col, s.matchQuery, "歌曲名或歌手", 0, 30, nil, a.searchTagMatch)
+				ui.Dynamic(func() {
+					_ = a.rev.Get()
+					if s.matchLoading {
+						ui.Spinner().Style(style.Width(14), style.Height(14), style.NoShrink(true))
+					} else {
+						secondaryButton(col, iconSearch, "搜索", a.searchTagMatch)
 					}
 				})
-			}
+			})
+			ui.Dynamic(func() {
+				_ = a.rev.Get()
+				switch {
+				case s.matchErr != "":
+					ui.Row().Style(style.Gap(9), style.Align(style.Center)).Children(func() {
+						ui.Icon(iconAlert).Style(style.Width(14), style.Height(14), style.TextColor(col.red))
+						ui.Text(s.matchErr).Style(style.FontSize(12), style.TextColor(col.red), style.Grow(1), style.MaxLines(2))
+					})
+				case len(s.matchResults) == 0 && !s.matchLoading:
+					ui.Text("输入关键词开始搜索").Style(style.FontSize(12), style.TextColor(col.faint))
+				}
+				if len(s.matchResults) > 0 {
+					ui.ScrollView().Style(style.Width(style.Fill), style.Height(264), style.Gap(1)).Children(func() {
+						for _, song := range s.matchResults {
+							song := song
+							row := ui.ButtonBase().Style(style.Width(style.Fill), style.Height(46), style.Radius(8), style.Padding(6, 8), style.Gap(9), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(song.Title)
+							row.Style(style.Hover(style.Background(col.sheetHover)))
+							row.OnClick(func() {
+								close()
+								a.bindTagMatch(song)
+							})
+							row.Children(func() {
+								ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
+									ui.Text(song.Title).Style(style.FontSize(13), style.TextColor(col.text), style.SingleLine(true))
+									detail := strings.Join(song.Artists, " / ")
+									if song.Album != "" {
+										if detail != "" {
+											detail += " · "
+										}
+										detail += song.Album
+									}
+									ui.Text(detail).Style(style.FontSize(11), style.TextColor(col.muted), style.SingleLine(true), style.Ellipsis("…"))
+								})
+								if song.VIP {
+									ui.Text("VIP").Style(style.FontSize(9), style.FontWeight(600), style.TextColor(col.gold), style.NoShrink(true))
+								}
+							})
+						}
+					})
+				}
+			})
 		})
 	})
 }
